@@ -334,6 +334,35 @@ const CASES = [
     const q = find(r.fit(l.rows, CONFIG), /triage labelled major/);
     return [l.corrupt === 1, l.rows.length === 24, kept, q.enough === true];
   }],
+  ["A3 a refused row writes nothing, for every kind of refusal: the file is byte for byte unchanged", () => {
+    // Every other refusal fixture reads the return value. A writer that appended
+    // first and refused after would pass all of them, so this one reads the file.
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "retro-"));
+    const f = path.join(d, "l.jsonl");
+    r.record({ t: "ship", pr: 1, rounds: 2 }, { file: f });
+    const before = fs.readFileSync(f, "utf8");
+    const refused = [
+      [{ t: "vibes", pr: 1 }, {}],
+      [{ t: "ship", pr: 2, rounds: 3 }, { enabled: false }],
+      [{ t: "usage", stage: "build", in: 100, out: 50 }, {}],
+      [{ t: "usage", stage: "build", source: "runner" }, {}],
+      [{ t: "outcome", pr: 12, blocked: true }, {}],
+      [{ t: "outcome", pr: 12, head: "abc" }, {}],
+      [{ t: "outcome", pr: 12, head: "abc", blocked: "yes", infra: false }, {}],
+      [{ t: "outcome", pr: 12, head: "abc", blocked: true, infra: "false" }, {}],
+      [{ t: "adjudication", label: "major" }, {}],
+      [{ t: "adjudication", pr: 12, label: "major" }, {}],
+      [{ t: "adjudication", pr: 12, label: "major:operator-r1-removal-steps", confirmed: true }, {}],
+      [{ t: "adjudication", pr: 12, label: "operator-r1-removal-steps", confirmed: true }, {}],
+      [{ t: "adjudication", pr: 12, label: true, confirmed: true }, {}],
+    ];
+    const checks = refused.map(([row, opts]) => {
+      const res = r.record(row, Object.assign({ file: f }, opts));
+      return res.ok === false && fs.readFileSync(f, "utf8") === before;
+    });
+    fs.rmSync(d, { recursive: true, force: true });
+    return checks;
+  }],
   ["the gate adapter is one function, and reads BLOCK and infra", () => {
     const b = r.adaptGateRounds({ head: "abc", round: 2, majors: 3, verdict: "BLOCK" });
     const i = r.adaptGateRounds({ head: "abc", round: 1, verdict: "infra" });
