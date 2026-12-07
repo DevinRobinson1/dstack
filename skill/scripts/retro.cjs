@@ -47,7 +47,14 @@ const ROW_SCHEMA = {
   // a real round, so a network timeout counts against the change under review.
   outcome:      { required: { pr: "number", head: "string", blocked: "boolean", infra: "boolean" } },
   usage:        { required: { stage: "string", source: "string", in: "number", out: "number" } },
-  adjudication: { required: { pr: "number", label: "string", confirmed: "boolean" } },
+  // label is what the triage question groups on, so it has to be one of the
+  // words triage produces. A label that carries the finding's name, such as
+  // "major:operator-r1-removal-steps", is a group of one: it never reaches the
+  // minimum, and because every group must, the question can never answer for
+  // anyone. Seen in a real ledger, 79 of 166 rows. The name goes in its own
+  // field, finding=<name>.
+  adjudication: { required: { pr: "number", label: "string", confirmed: "boolean" },
+                  oneOf: { label: ["major", "minor", "questioned"] } },
   ship:         { required: { pr: "number", rounds: "number" } },
 };
 const TYPES = new Set(Object.keys(ROW_SCHEMA));
@@ -63,7 +70,9 @@ function missingFields(entry) {
   for (const [field, want] of Object.entries(schema.required)) {
     const v = entry[field];
     if (v === undefined || v === null || v === "") { bad.push(`${field} (missing)`); continue; }
-    if (typeof v !== want) bad.push(`${field} (must be a ${want}, got ${typeof v})`);
+    if (typeof v !== want) { bad.push(`${field} (must be a ${want}, got ${typeof v})`); continue; }
+    const allowed = schema.oneOf && schema.oneOf[field];
+    if (allowed && !allowed.includes(v)) bad.push(`${field} (must be one of ${allowed.join(", ")}, got "${v}"; a finding's name goes in its own field, finding=<name>)`);
   }
   return bad;
 }
@@ -77,7 +86,10 @@ function record(entry, opts) {
   if (cfg.enabled === false) return { ok: false, reason: "retro is off" };
   if (!entry || !TYPES.has(entry.t)) return { ok: false, reason: `a ledger row needs t as one of ${[...TYPES].join(", ")}` };
   const missing = missingFields(entry);
-  if (missing.length) return { ok: false, reason: `a ${entry.t} row needs ${missing.join(" and ")}, or it can never be joined to anything` };
+  if (missing.length) {
+    const why = missing.some((m) => m.includes("must be one of")) ? "or it is a group of one and its question can never answer" : "or it can never be joined to anything";
+    return { ok: false, reason: `a ${entry.t} row needs ${missing.join(" and ")}, ${why}` };
+  }
   const file = cfg.file || LEDGER;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Append only. Never read, rewrite or truncate: history that can be edited to
@@ -86,8 +98,10 @@ function record(entry, opts) {
   return { ok: true, file };
 }
 
-// Returns rows plus a count of lines it could not read. A corrupt line is
-// counted and reported, never dropped quietly and never fatal.
+// Returns rows plus a count of lines it could not use. A corrupt line is
+// counted and reported, never dropped quietly and never fatal. So is a row
+// written before a rule existed, such as an adjudication label carrying a
+// finding name: it stays in the file, unchanged, and is counted here.
 function load(file) {
   let text;
   try { text = fs.readFileSync(file || LEDGER, "utf8"); }
@@ -340,7 +354,7 @@ const arg = (n, fb) => { const i = process.argv.indexOf(`--${n}`); return i !== 
 const has = (n) => process.argv.includes(`--${n}`);
 
 function report(result, corrupt) {
-  console.log(`Retro read ${result.rows} ledger rows${corrupt ? `, and could not read ${corrupt} (reported, not dropped)` : ""}.\n`);
+  console.log(`Retro read ${result.rows} ledger rows${corrupt ? `, and could not use ${corrupt} (unreadable, or missing or misfiling a field; reported, not dropped)` : ""}.\n`);
   let findings = 0, waiting = 0;
   for (const f of result.findings) {
     if (!f.enough) { console.log(`  ?  ${f.question}\n     ${f.why}`); waiting++; }

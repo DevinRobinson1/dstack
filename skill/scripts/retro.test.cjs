@@ -307,6 +307,62 @@ const CASES = [
     return [noInfra.ok === false, /infra \(missing\)/.test(noInfra.reason),
             strInfra.ok === false, /must be a boolean, got string/.test(strInfra.reason), ok.ok === true];
   }],
+  ["A1 an adjudication label is one of triage's words; a finding's name goes in its own field", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "retro-"));
+    const f = path.join(d, "l.jsonl");
+    const named = r.record({ t: "adjudication", pr: 12, label: "major:operator-r1-removal-steps", confirmed: true }, { file: f });
+    const bare = r.record({ t: "adjudication", pr: 12, label: "operator-r1-removal-steps", confirmed: true }, { file: f });
+    const oks = ["major", "minor", "questioned"].map((label) =>
+      r.record({ t: "adjudication", pr: 12, label, confirmed: false, finding: "operator-r1-removal-steps" }, { file: f }));
+    const l = r.load(f);
+    fs.rmSync(d, { recursive: true, force: true });
+    return [named.ok === false, /must be one of major, minor, questioned/.test(named.reason), /finding=<name>/.test(named.reason),
+            /group of one/.test(named.reason), bare.ok === false,
+            oks.every((o) => o.ok === true), l.rows.length === 3, l.rows.every((x) => x.finding === "operator-r1-removal-steps")];
+  }],
+  ["A2 an old row with a named label stays in the file, is counted, and no longer stops the triage question", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "retro-"));
+    const f = path.join(d, "l.jsonl");
+    const old = '{"t":"adjudication","pr":7,"label":"major:codex-r1-old-finding","confirmed":true}\n';
+    const good = [];
+    for (let i = 0; i < 12; i++) good.push(JSON.stringify({ t: "adjudication", pr: 20 + i, label: "major", confirmed: i < 11 }));
+    for (let i = 0; i < 12; i++) good.push(JSON.stringify({ t: "adjudication", pr: 40 + i, label: "questioned", confirmed: i < 3 }));
+    fs.writeFileSync(f, old + good.join("\n") + "\n");
+    const l = r.load(f);
+    const kept = fs.readFileSync(f, "utf8").startsWith(old);
+    fs.rmSync(d, { recursive: true, force: true });
+    const q = find(r.fit(l.rows, CONFIG), /triage labelled major/);
+    return [l.corrupt === 1, l.rows.length === 24, kept, q.enough === true];
+  }],
+  ["A3 a refused row writes nothing, for every kind of refusal: the file is byte for byte unchanged", () => {
+    // Every other refusal fixture reads the return value. A writer that appended
+    // first and refused after would pass all of them, so this one reads the file.
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "retro-"));
+    const f = path.join(d, "l.jsonl");
+    r.record({ t: "ship", pr: 1, rounds: 2 }, { file: f });
+    const before = fs.readFileSync(f, "utf8");
+    const refused = [
+      [{ t: "vibes", pr: 1 }, {}],
+      [{ t: "ship", pr: 2, rounds: 3 }, { enabled: false }],
+      [{ t: "usage", stage: "build", in: 100, out: 50 }, {}],
+      [{ t: "usage", stage: "build", source: "runner" }, {}],
+      [{ t: "outcome", pr: 12, blocked: true }, {}],
+      [{ t: "outcome", pr: 12, head: "abc" }, {}],
+      [{ t: "outcome", pr: 12, head: "abc", blocked: "yes", infra: false }, {}],
+      [{ t: "outcome", pr: 12, head: "abc", blocked: true, infra: "false" }, {}],
+      [{ t: "adjudication", label: "major" }, {}],
+      [{ t: "adjudication", pr: 12, label: "major" }, {}],
+      [{ t: "adjudication", pr: 12, label: "major:operator-r1-removal-steps", confirmed: true }, {}],
+      [{ t: "adjudication", pr: 12, label: "operator-r1-removal-steps", confirmed: true }, {}],
+      [{ t: "adjudication", pr: 12, label: true, confirmed: true }, {}],
+    ];
+    const checks = refused.map(([row, opts]) => {
+      const res = r.record(row, Object.assign({ file: f }, opts));
+      return res.ok === false && fs.readFileSync(f, "utf8") === before;
+    });
+    fs.rmSync(d, { recursive: true, force: true });
+    return checks;
+  }],
   ["the gate adapter is one function, and reads BLOCK and infra", () => {
     const b = r.adaptGateRounds({ head: "abc", round: 2, majors: 3, verdict: "BLOCK" });
     const i = r.adaptGateRounds({ head: "abc", round: 1, verdict: "infra" });
