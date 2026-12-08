@@ -107,6 +107,17 @@ So Retro ships **recording but not trusted**. Its collection is append-only and 
 
 That distinction is the point of this whole repository, turned on itself: proven by fixtures and proven in use are different claims, and only one of them was earned here.
 
+## Gate rules from 8 December 2026
+
+The owner set four rules for the gate, and they are now part of Dstack itself rather than lines in a per-lane prompt. The full contract is [skill/references/gate-rules.md](skill/references/gate-rules.md).
+
+- **Review scope.** Reviewers judge only what the diff changes. Anything the diff breaks anywhere, including callers in files it does not touch, blocks. Problems that already existed before the change are listed under `## Follow-up tickets (pre-existing, out of scope)` and cost no fix round. Before the gate, the callers and consumers of every changed function, type and route are listed and pasted into the reviewer prompts.
+- **Reviewer reliability.** The diff is pasted into each reviewer prompt, reviewers are told not to run shell or git, and a reviewer that gives no verdict after one retry is recorded as no verdict and the round continues.
+- **Wall-clock reviewer deadline.** `skill/scripts/reviewer-run.sh` runs a reviewer in its own process group and kills it when `date +%s` shows the limit has passed, default 45 minutes (`DSTACK_REVIEWER_WALL_SECONDS`). A suspended machine freezes monotonic timers such as `timeout`, but not the wall clock. On a timeout it retries once, then records `no-verdict` and exits 0 so the round continues.
+- **Cap-hit draft.** When a gate ends BLOCK with `STOP_REASON: cap-reached`, Grok's last verdict is approve, and every open Codex finding is narrow (no blocker, critical, schema, security or data-loss finding), a DRAFT PR opens anyway. `skill/scripts/cap-draft.sh` makes that decision from the report and prints `CAP_DRAFT: yes` or `CAP_DRAFT: no (<reason>)`. The PR is labelled `needs-fix-pass`, and its body has a `## Must-fix before merge` list and says it needs one fix pass with a 1-round gate and must not merge until that passes. Every other BLOCK, including Grok giving no verdict, opens no PR. The merge bar does not move: Ship still needs a clean gate PASS at the live head.
+
+`npm run verify` runs the skill verifier, which checks the gate-rules contract is present and pointed to, plus fixtures for both scripts in `skill/scripts/gate-rules.test.sh`.
+
 ## Status
 
 Under construction, in the open. Plan 1 (the skill shell) is written, reviewed across three adversarial rounds, and dry-run proven. Plans 2 through 6 are not written yet.

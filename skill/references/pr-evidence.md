@@ -67,7 +67,15 @@ The owner reads this and never the diff. Every section is present and non-empty,
     ## Rollback
     <from the plan: how to undo this, and for a migration whether it reverses and what data it touches>
 
+Conditional sections, only when they apply, placed after Rollback and before the ticket marker:
+
+    ## Must-fix before merge
+    Required on a cap-hit draft (references/gate-rules.md section 4). One bullet per remaining finding: what it is, file:line, why it is narrow, suggested fix. Followed by: "Opened under the cap-hit rule: the gate hit its review cap (FINAL_GATE BLOCK, STOP_REASON cap-reached), Grok's last verdict was approve, and only narrow Codex findings remain. It needs one fix pass with a 1-round gate, and must not merge until that fix pass passes." The Gate line reads: block, cap-reached, cap-hit draft, <n> must-fix before merge.
+
+    ## Follow-up tickets (pre-existing, out of scope)
+    Problems that already existed before this change, one bullet each with file:line. They cost no fix round and do not count toward the cap-hit decision.
+
 Rules:
-- The ticket marker itself, `<!-- support-ticket-autoresolve: ... -->`, is emitted by `ticket-directive.cjs --lookup FS-NN` and pasted verbatim below Rollback. Never typed by hand. Absent on a partial-fix PR, with the reason in the Stages block.
+- The ticket marker itself, `<!-- support-ticket-autoresolve: ... -->`, is emitted by `ticket-directive.cjs --lookup FS-NN` and pasted verbatim below Rollback and any conditional sections. Never typed by hand. Absent on a partial-fix PR, with the reason in the Stages block.
 - No em dashes.
 - The attribution line the session specifies ends the body.
