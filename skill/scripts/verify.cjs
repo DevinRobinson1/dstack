@@ -17,7 +17,7 @@ const ROUTES = [
 const STAGES = ROUTES.map((r) => r[2]);
 const HEADINGS = ROUTES.map((r) => `## ${r[0]}. ${r[1]}`);
 const FIELDS = ["**Who:**", "**Needs:**", "**Produces:**", "**Owner reads:**", "**Stop:**"];
-const files = ["SKILL.md", "references/stages.md", "references/pr-evidence.md", "references/class-rule.md", "references/routing.md", "references/triage.md", "references/state.md", "references/retro.md"];
+const files = ["SKILL.md", "references/stages.md", "references/pr-evidence.md", "references/class-rule.md", "references/routing.md", "references/triage.md", "references/state.md", "references/retro.md", "references/gate-rules.md"];
 
 for (const f of files) {
   if (!fs.existsSync(path.join(root, f))) problems.push(`${f}: missing`);
@@ -362,6 +362,44 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     for (const v of [0.05, 0.5, 0.95]) verdicts.add(mod.judgePlan(Object.fromEntries(Object.keys(mod.PLAN_QUESTIONS).map((k) => [k, { type: "noul", noul: v }])), {}).verdict);
     for (const bad of ["ready", "approved", "pass"]) if (verdicts.has(bad)) problems.push(`triage: judgePlan can return "${bad}", which would let a reading approve a plan`);
   } catch (e) { problems.push(`triage.cjs: does not load (${e.message})`); }
+})();
+
+// Gate rules (8 December 2026): the contract names each rule, the two scripts
+// exist and parse, and the two places that route to the contract point at it.
+(function gateRules() {
+  const p = path.join(root, "references/gate-rules.md");
+  if (!fs.existsSync(p)) { problems.push("references/gate-rules.md: missing"); return; }
+  const g = read("references/gate-rules.md");
+  const need = [
+    ["review scope", /judge only what this diff changes/i],
+    ["regressions anywhere are in scope", /Regressions anywhere are in scope/],
+    ["caller list before the gate", /Caller list before the gate/],
+    ["follow-up section heading", /## Follow-up tickets \(pre-existing, out of scope\)/],
+    ["reviewer reliability: diff pasted in", /Paste the diff into the prompt/],
+    ["reviewer reliability: no shell or git", /Reviewers do not run shell or git/],
+    ["cap-hit must-fix heading", /## Must-fix before merge/],
+    ["cap-hit label", /needs-fix-pass/],
+    ["cap-hit report field GROK_LAST_VERDICT", /GROK_LAST_VERDICT/],
+    ["cap-hit report field CAP_FINDINGS_ALL_NARROW", /CAP_FINDINGS_ALL_NARROW/],
+    ["cap-hit report field OPEN_BLOCKER_CRITICAL_COUNT", /OPEN_BLOCKER_CRITICAL_COUNT/],
+    ["cap-hit report field OPEN_SCHEMA_OR_SECURITY_COUNT", /OPEN_SCHEMA_OR_SECURITY_COUNT/],
+    ["cap-hit report field CAP_DRAFT", /CAP_DRAFT/],
+    ["wall-clock deadline uses date +%s", /date \+%s/],
+    ["wall-clock default 45 minutes", /2700 \(45 minutes\)/],
+  ];
+  for (const [name, re] of need) if (!re.test(g)) problems.push(`gate-rules.md: does not state ${name}`);
+  for (const script of ["scripts/reviewer-run.sh", "scripts/cap-draft.sh"]) {
+    const f = path.join(root, script);
+    if (!fs.existsSync(f)) { problems.push(`${script}: missing`); continue; }
+    const r = require("child_process").spawnSync("bash", ["-n", f], { encoding: "utf8" });
+    if (r.status !== 0) problems.push(`${script}: bash -n failed: ${(r.stderr || "").trim()}`);
+  }
+  const rr = fs.existsSync(path.join(root, "scripts/reviewer-run.sh")) ? read("scripts/reviewer-run.sh") : "";
+  if (rr && !/date \+%s/.test(rr)) problems.push("reviewer-run.sh: deadline is not measured with date +%s");
+  if (rr && /\btimeout\s+[0-9]/.test(rr.replace(/^\s*#.*$/gm, ""))) problems.push("reviewer-run.sh: uses the monotonic timeout command as its deadline");
+  for (const [name, text] of [["stages.md", contract], ["SKILL.md", skill], ["pr-evidence.md", evidence]]) {
+    if (!/references\/gate-rules\.md/.test(text)) problems.push(`${name}: does not point at references/gate-rules.md`);
+  }
 })();
 
 function report() {

@@ -99,6 +99,8 @@ Gate and Plan also triage: `triage.cjs` judges whether a run failed on infra, ra
 
 Retro reads outcomes back: `retro.cjs --fit` says which config numbers the evidence disagrees with, and which it cannot judge yet (S9). `references/retro.md`.
 
+Gate rules from 8 December 2026 (review scope, reviewer reliability, wall-clock reviewer deadline, cap-hit draft): `references/gate-rules.md`.
+
 ## Pre-flight
 
 Before routing, load `.dstack/state.json`. If it is absent and the stage is not Intake, refuse. Then check the stage's `Needs` in `references/stages.md`: the predecessor's recorded state, and the named artifact sections present and non-empty. Refuse and print this if anything is missing:
