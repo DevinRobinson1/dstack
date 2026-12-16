@@ -1,6 +1,6 @@
 # Gate rules: review scope, reviewer reliability, the cap-hit draft, and the reviewer deadline
 
-Four rules the owner set on 8 December 2026, written into Dstack so every lane follows them without a per-lane prompt. They apply at Gate, and the cap-hit draft also touches the PR body and Ship.
+Four rules the owner set on 8 December 2026, written into Dstack so every lane follows them without a per-lane prompt. They apply at Gate, and the cap-hit draft also touches the PR body and Ship. Sections 5 to 7 add the rules the owner set after that: a missing reviewer CLI (section 5), the plan round that ends with only minors (13 December 2026, section 6), and the clean-gate handoff (9 December 2026, section 7).
 
 Two scripts carry the parts that should not depend on anyone remembering them:
 
@@ -88,6 +88,8 @@ It prints `CAP_DRAFT: yes` or `CAP_DRAFT: no (reason)` and exits 0 for yes, 1 fo
 
 Anything else, including Grok with no verdict, a blocker open, or any other stop reason, is `CAP_DRAFT: no` and opens no PR.
 
+**Never for a plan stop.** This rule is for a Gate round on built code only. A stop at Plan (no approved plan, no owner yes, an S1 stop) never opens a cap-hit draft. A plan round that ends with only minors follows section 6 instead.
+
 **The PR.** Always a DRAFT. If Prove already opened the draft, update its body; otherwise create it with `gh pr create --draft`. Never merge, never mark ready. Its body carries:
 
     ## Must-fix before merge
@@ -106,3 +108,33 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
     Label needs-fix-pass could not be applied (<reason>); this PR is a cap-hit draft and needs a fix pass before merge.
 
 **Afterwards.** The draft gets one short fix pass with a 1-round gate. It merges only after that pass gives a clean PASS at the live head, on the owner's explicit say-so, like any other PR.
+
+## 5. A missing or signed-out reviewer
+
+If a reviewer CLI is not installed, is signed out, or its account cannot run it on this machine, the gate drops that reviewer for the round instead of waiting or failing. Name it in `stages.gate.missing`, and the PR body says so in plain words: which reviewer was dropped, why, and that the gate was weaker for it. For example:
+
+> Gemini: skipped, CLI signed out on this machine. This was a two-brain gate, weaker than three.
+
+A dropped reviewer is never read as an approval, and a two-wide round is announced as two-wide, as in section 2.
+
+## 6. The plan round with only minors
+
+The owner's rule, 13 December 2026: if a plan review round ends with zero blockers and only minor findings, do not run another plan round for the minors. Build anyway, and list each minor in the draft PR body under `## Must-fix before merge`, one bullet each with what it is and the suggested fix.
+
+- This needs zero blockers and zero majors. Anything above minor still needs another plan round.
+- The owner's yes on the plan is still required, as S1 says. This rule only saves the extra review round.
+- The minors are fixed before merge, the same as cap-hit must-fix items.
+
+## 7. The clean gate
+
+The owner's rule, 9 December 2026: a fix that clears the gate cleanly, meaning every reviewer that ran approved and zero findings are open, may go to the owner's designated merger without asking the owner again. That standing instruction is the owner's say-so for S6. S6's other conditions do not change: a PASS whose `head` equals the live PR head, and `--match-head-commit <full sha>`.
+
+Exceptions, which still need the owner's explicit yes on that PR:
+
+- anything that sends texts or other messages, or changes how they are sent
+- live AI copy that customers see or hear
+- schema changes or database writes
+- billing
+- cadence sending
+
+Dstack itself still only opens DRAFT PRs. It never merges and never marks a PR ready; the designated merger does that.
