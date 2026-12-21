@@ -1,0 +1,470 @@
+# Plan review log: fewer gate rounds that find nothing
+
+Started 2026-12-21. MAX_ROUNDS=5. Reviewers: Codex correctness (gpt-6.1-sol, medium), Codex operator (gpt-6.1-sol, high), Gemini breadth (plan mode, read-only). No Grok (owner rule). Codex runs pinned with `-m gpt-6.1-sol` because the default model in ~/.codex/config.toml cannot run on this account.
+
+Reviewer text below is verbatim except that em dashes are replaced with colons.
+
+Owner's ask: "yes, build all three" (2026-12-21), after the owner's batch retro of 25 shipped PRs in one of their projects.
+
+Baseline on 85f9272: `npm run verify`; the result is recorded under Round 1.
+
+Baseline on 85f9272, taken in pieces because the full run hung: verify.cjs OK; route 42 of 42; triage 17 of 17; retro 36 of 36; exec 18 of 18. gate-rules.test.sh: its hung-reviewer cases wait out real 300 s sleeps on this Windows machine (a child that ignores TERM survived reviewer-run.sh and had to be killed with KILL by hand); a full timed run is in progress and its result is added below.
+
+## Round 1, Codex correctness (thread 01a29acf-3487-7a02-ac1f-9aeeebc49453)
+
+The S3 replacement is sound: both current canonical blocks match, and the specified replacement preserves that equality while changing no other stop-rule text. The remaining plan has majors:
+
+1. **Major: `docs/plans/2026-12-21-gate-rounds.md:44`: unchanged tests do not imply unchanged mutation results.** Main can change a dependency, configuration, or test discovery without touching the lane’s files. The normal suite can remain green while a previously killed mutation survives. This contradicts Prove’s safety argument in `skill/references/stages.md:65`.
+   **Fix:** Re-run the lane’s guarantee mutations on the merged tree, or explicitly narrow the retained proof claim.
+
+2. **Major: `docs/plans/2026-12-21-gate-rounds.md:42`: merge-check eligibility lacks a prior-PASS requirement.** The procedure also applies while waiting for fixes, but never requires the supplied lane head to equal an existing PASS head. A blocked or subsequently edited lane could obtain PASS through a review restricted to incoming main changes. The decision also needs binding to the exact heads actually merged.
+   **Fix:** Require PASS at the exact pre-merge lane head, record both checked SHAs, and invalidate the decision if either changes.
+
+3. **Major: `docs/plans/2026-12-21-gate-rounds.md:40`: the Git algorithm is insufficiently specified and tested.** Rename detection can report only the destination: lane renames `a` to `b`, main edits `a`, Git merges cleanly, and a naive path intersection misses the shared file. Incoming UI renames have the same problem. The five fixtures do not establish correct handling of deletions, binaries, merge-commit heads, or a recomputed merge base after an earlier main merge.
+   **Fix:** Specify fresh merge-base calculation, conservative handling of multiple bases/errors, NUL-delimited path sets covering both rename endpoints, and fixtures for those cases plus main already containing the lane head; compare base-to-head trees, never just a merge commit’s first-parent diff.
+
+4. **Major: `docs/plans/2026-12-21-gate-rounds.md:41`: UI-prefix-only carry contradicts the active See it contract.** `skill/references/stages.md:104` uses the visibility router; `client/` is only its routing-off fallback. `skill/references/routing.md:5` explicitly explains why server changes can alter screens. This plan carries screenshots across such incoming changes without measuring visibility.
+   **Fix:** Retain the routed visibility decision for incoming changes, use the prefix only with routing off, and define its default and rename/deletion behavior.
+
+5. **Major: `docs/plans/2026-12-21-gate-rounds.md:82`: the stale exception leaves a contradictory canonical instruction.** The plan edits `state.md`, but leaves `skill/SKILL.md:24` requiring every downstream stage to become stale whenever the head changes. Following that instruction defeats carried See it evidence.
+   **Fix:** Add the same narrowly scoped exception or an explicit delegation to `state.md` in `SKILL.md`, outside the stop-rule block.
+
+6. **Major: `docs/plans/2026-12-21-gate-rounds.md:57`: See it defects have no batch path when the first PASS has no minors.** Line 64 sends that case straight to See it, but only the minors-present branch creates the batch. Acceptance 3 promises batching every See it defect. The batch also simultaneously says BLOCK fixes every minor and batch minors are never fixed.
+   **Fix:** Trigger the batch on accepted minors **or** See it defects, and state explicitly which minor policy applies when the batch round BLOCKs.
+
+7. **Major: `docs/plans/2026-12-21-gate-rounds.md:35`: appending rules leaves existing blocking instructions contradictory.** `skill/references/gate-rules.md:16` says any regression blocks, including tests; `skill/references/stages.md:99` repeats it. The new definition permits test/process defects to be minors, and the batch permits leaving minors open.
+   **Fix:** Amend those existing paragraphs to distinguish scope from blocking severity and explicitly describe the batch exception.
+
+8. **Major: `docs/plans/2026-12-21-gate-rounds.md:102`: verification proves vocabulary rather than the promised rules.** Keeping `carried_from` anywhere passes the proposed G9 check even after removing the source-head requirement. Likewise, “merge checks” does not prove S3 excludes them. G5 also needs an independent conflict fixture: an ordinary same-file conflict remains `round` through overlap detection after conflict detection is removed.
+   **Fix:** Check complete, scoped normative requirements; mutate the actual carry/source and exclusion conditions while retaining their keywords; use a directory/file conflict with disjoint changed-path sets to exercise conflict detection independently.
+
+9. **Major: `docs/plans/2026-12-21-gate-rounds.md:70`: adjudication rows would misidentify triage labels.** `retro.cjs:205` compares the recorded `label` as the **triage** label. Recording `minor` after the adjudicator downgrades a reviewer major changes that input even though unchanged triage retains `major`. Retro would measure the adjudicator while reporting that it measures triage.
+   **Fix:** Preserve the triage label and record adjudicated severity separately.
+
+The proposed `joinOutcomes` exclusion is the correct place to exclude merge outcomes from joined rates. Neither `triage.cjs` nor `verify.cjs` independently reads production outcome rows and needs that exclusion. However, Retro’s rounds question uses supplied `ship.rounds` (`retro.cjs:231`), so update and test the Ship producer contract at `stages.md:121` to exclude merge checks explicitly; the new join fixture alone does not prove that metric.
+
+No files were modified.
+
+VERDICT: REVISE
+
+## Round 1, Codex operator (thread 01a29ad1-51a2-7743-b070-ff9ca45f18f1)
+
+The plan still has operator-facing majors.
+
+1. **Major: the merge-word handoff is incomplete.** [Plan:38](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:38>)  
+   Another lane can move main after the owner approves. Main moving alone does not change the approved PR head, and `--match-head-commit` protects only that head. If the session merges main again, it creates a different head: the old merge word cannot authorize it. “Merge once” leaves this recovery undefined.  
+   **Fix:** Pin the checked main SHA and approved PR SHA; explicitly require renewed evidence and a new merge word whenever reintegration changes the PR head.
+
+2. **Major: the new state cannot support a consistent handoff between sessions.** [Plan:50](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:50>), [Plan:65](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:65>), [Plan:79](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:79>)  
+   `merge_checks.from` is ambiguous; `batch` fields lack types and lifecycle rules; `owner_yes` is outside the declared shape; and `carried_from` has neither a shape nor an explicit writer. The planned state.md edit only changes staleness. A resumed session must invent how to reconstruct evidence and round history.  
+   **Fix:** Define these fields in state.md, with initialization, writers, head relationships, reset rules, and examples preserving S3’s previous numbered round across checks.
+
+3. **Major: the carry exception contradicts the entrypoint.** [Plan:82](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:82>)  
+   The exception updates state.md, but `skill/SKILL.md:24` still unconditionally requires downstream stages to become stale after a head change. Sessions following different documents will either reject a valid carried pass or apply different exemptions.  
+   **Fix:** Update both descriptions of staleness to name the same bounded merge-check exception.
+
+4. **Major: UI-path detection can preserve invalid screenshots.** [Plan:41](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:41>)  
+   Main can change an API response, authorization rule, or server-rendered content without touching `client/`. The script then says `carry`, bypassing See it’s existing measured applicability rule in `stages.md:104`. The owner receives screenshots of behavior that may have changed.  
+   **Fix:** Require a renewed applicability/flow-impact decision for incoming changes; use UI paths as a mandatory rerun trigger, not sufficient evidence for carry.
+
+5. **Major: merge reviewers lack the context needed to answer their question.** [Plan:46](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:46>)  
+   Reviewers receive only incoming changes and a caller list, while existing rules forbid fetching source themselves. They cannot reliably decide whether main breaks this lane without seeing what the lane does. Disjoint files can still interact through schemas, configuration, and shared behavior.  
+   **Fix:** Supply the gated lane diff, relevant source excerpts, and claim as context while restricting findings to the incoming integration.
+
+6. **Major: the batch transition is incomplete.** [Plan:57](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:57>)  
+   A first PASS with no minors goes to See it, but there is no batch path if See it then finds defects. Defects after the batch’s final See it also lack a defined next step. The owner’s “fix these now” exception appears only inside the batch round, leaving the first-PASS ordering unclear.  
+   **Fix:** Specify transitions for See it pass, fail, and `not_applicable` with zero defects, plus owner-requested immediate fixes and defects discovered after the batch.
+
+7. **Major: the batch can exceed the cap-hit recovery allowance.** [Plan:60](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:60>)  
+   `gate-rules.md:108` allows a cap-hit draft one fix pass with a one-round gate. If that round supplies the first PASS with minors, the new rule automatically demands another fix commit and gate. Sessions must choose which owner rule to violate.  
+   **Fix:** State explicit precedence for cap-hit recovery and whether another batch requires owner authorization.
+
+8. **Major: the major definition still permits severity inflation.** [Plan:68](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:68>)  
+   “A customer, visitor or the owner would run into it” admits visible wording polish and spacing preferences. A reviewer can label those major without failing the written test, so the adjudicator’s demotion rule does not resolve them. Existing gate scope text also says anything the diff breaks blocks, without distinguishing minors.  
+   **Fix:** Add an owner-approved consequence rubric and examples, require each major to name its concrete failure, and reconcile the existing blocking language.
+
+9. **Major: reclassification is insufficiently visible at the approval point.** [Plan:70](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:70>)  
+   Demotions appear in comments, while the owner’s prescribed reading surface is the PR body (`SKILL.md:79`). Across many lanes, the owner can approve a zero-major PASS without seeing that an independent reviewer reported a major.  
+   **Fix:** Require the current PR body to list each demotion, original reviewer severity, consequence, reason, and finding ID before requesting approval.
+
+10. **Major: PR #5 requires semantic reconciliation.** [Plan:149](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:149>)  
+    The cached branch adds sections 5–7, including standing authorization for clean gates and mandatory pre-merge plan minors. Renumbering alone does not settle how those rules interact with deferred batch minors and the mandatory merge-word request.  
+    **Fix:** Add a combined-rule review after integrating either merge order, covering authorization, outstanding minors, and all section references.
+
+The live junction and other session’s branch are confirmed locally. Deferring activation is reasonable, but the handoff should name the target revision, preserve that session’s work, and state how existing lanes adopt it. PR #5’s current remote status could not be verified because network access was blocked. No files were modified.
+
+VERDICT: REVISE
+
+## Round 1, Gemini breadth
+
+I searched `README.md`, `docs/**/*.md`, `skill/SKILL.md`, `skill/references/*.md`, and `skill/scripts/*` for the rules mentioned.
+
+Here is every place where the rules are stated:
+
+**1. S3, how rounds are counted (and infra rounds excluded):**
+- `skill/SKILL.md:51`: "- **S3 Gate.** ... Infra rounds do not count as rounds." *(Plan explicitly changes this)*
+- `skill/references/stages.md:160`: "- **S3 Gate.** ... Infra rounds do not count as rounds." *(Plan explicitly changes this)*
+- `skill/references/retro.md:35`: "5. **Does risk predict rounds?** The risk index against the number of real gate rounds. Infra rounds are not rounds, per S4, and are excluded here too." *(Plan explicitly adds merge checks here)*
+- `skill/references/class-rule.md:17`: "The stop rule this feeds is S3: two consecutive real rounds where the major count did not fall, and the change is the wrong shape. Hand over."
+- `skill/references/routing.md:131`: "3. **A major count that compares across rounds (S3).** The stop rule asks whether the major count fell."
+- `skill/references/state.md:32`: "S3 compares distinct, not majors."
+- `skill/references/triage.md:9`: "S3 asked whether the major count fell, comparing two lists that may not describe the same ideas."
+- `skill/scripts/retro.test.cjs:112`: `"an infra round is not a round, so it never counts as a block"`
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:179`: "- **S3 Gate.** Compare each round's in-scope major count to the previous real round's. Infra rounds do not count as rounds."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:421`: "- **S3 Gate.** Compare each round's in-scope major count to the previous real round's. Infra rounds do not count as rounds."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.review-log.md:95`: "S3 says "did not fall" against the previous REAL round, infra rounds excluded; class-rule.md now says the same words."
+
+**2. A head change makes later stages stale:**
+- `skill/references/state.md:29`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to stale and must run again." *(Plan modifies this to add an exception)*
+- `skill/SKILL.md:24`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to stale and must run again." *(Plan does not mention changing this)*
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:152`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to stale and must run again."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.review-log.md:219`: "any plan or head change marks downstream stages stale."
+
+**3. "See it" needs a gate PASS at the current head:**
+- `skill/references/stages.md:104`: "**Needs:** `stages.gate.state = pass` at the current head" *(Plan changes this)*
+- `skill/references/stages.md:111`: "What Ship accepts from See it, exhaustively: `pass` at the current head ..." *(Plan changes this)*
+- `skill/references/stages.md:163` & `skill/SKILL.md:54`: "- **S6 Ship.** ... only a gate PASS whose `head` equals the live PR head"
+- `skill/references/gate-rules.md:24`: "Ship still needs `stages.gate.state = pass` at the live head (S6)."
+- `skill/references/gate-rules.md:108`: "It merges only after that pass gives a clean PASS at the live head, on the owner's explicit say-so, like any other PR."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:369`: "**Needs:** `stages.gate.state = pass` at the current head"
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:376`: "What Ship accepts from See it, exhaustively: `pass` at the current head ..."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.review-log.md:216`: "5. See it's accepted states at Ship are exhaustive: pass at the current head ..."
+
+**4. Every in-scope finding is fixed in the round:**
+- `skill/references/stages.md:95`: "On BLOCK: ... fix every in-scope finding in the round (majors and minors), then Prove again ... then Gate again."
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:364`: "On BLOCK: ... fix every finding in the round (majors and minors), then Prove again ... then Gate again."
+
+**5. How severity is decided:**
+- `skill/references/routing.md:129`: "A score for severity, a noul for in scope, and a noul for already guarded, per finding, gives the adjudication a ranked order and gives the round a major count that was calibrated rather than self declared."
+- `skill/references/triage.md:33`: "**findings.** Per finding: a severity on a four level scale ... Produces a label of `major`, `minor` or `questioned`, and an order. A finding the reviewer called a blocker is a major whatever the reading says."
+
+---
+
+**Other places where gate rounds are counted, or where a head change forces stages to re-run, that the plan does not mention:**
+- **Head change forces re-run:** `skill/SKILL.md:24` contains the exact same sentence that the plan modifies in `state.md`: *"Whenever the plan file or the branch head changes, every stage after the one that changed it is set to stale and must run again."* The plan will leave this behind as a direct contradiction because it forgets to update the duplicate sentence in `SKILL.md`.
+
+VERDICT: REVISE
+
+
+### Claude's response (revision 2)
+
+Accepted, and how:
+- Mutation results after a merge (correctness 1): a merge check now runs Prove in full on the merged head, mutations included. The claim that unchanged tests mean unchanged mutation results is gone.
+- Eligibility (correctness 2): only a lane whose gate is `pass` at exactly the head being merged may use a merge check; the script reads the state file and checks it (fixture l, G8), prints both resolved shas, and the steps re-run it if either moved.
+- Git algorithm (correctness 3): fresh `merge-base --all`, exactly one base or `round`; `--no-renames` tree-to-tree path lists so a rename lists both ends; main already in the lane is `none`; the lane already in main is `round`. Fixtures f to k added.
+- See it carry (correctness 4, operator 4): the script now says `rerun` on any incoming UI path and always with routing on, and `carry` only with routing off and no incoming UI path, which is See it's own routing-off test applied to the incoming change. Teaching the router to measure an incoming change is out of scope.
+- SKILL.md:24 stale sentence (correctness 5, operator 3, Gemini): edited to point at the state.md exception, outside the stop-rule block; the word count stays under 1700.
+- Batch transitions (correctness 6, operator 6): the batch runs when the first PASS leaves accepted minors or See it finds defects; `none` otherwise. After the batch round, fix commits fix majors only and minors are filed. See it majors are BLOCKs, See it minors after the batch are filed. The owner's "fix it now" yes can come at any point.
+- Contradictory blocking text (correctness 7): gate-rules.md section 1's two "blocks" sentences and the stages.md summary sentence now separate scope from severity; stages.md's On BLOCK paragraph names the post-batch exception.
+- Vocabulary checks (correctness 8): verify.cjs now pins whole sentences, and G11 mutates a word inside each pinned sentence while keeping its keywords. G5 uses a file against directory conflict whose paths are disjoint.
+- Adjudication rows (correctness 9): `label` stays triage's label; the adjudicator's call goes in `adjudicated`, with a retro fixture (G12). Ship's `rounds` producer contract now excludes merge checks, and retro.md says so.
+- Merge word (operator 1): the question names the PR head and the main sha checked; a merge word covers one head; if main has to come in again, a new word is needed.
+- State fields (operator 2): `merge_checks`, `batch` and `carried_from` are defined in state.md with types, writers and lifecycle; S3 reads only fields numbered rounds write.
+- Reviewer context (operator 5): merge-check reviewers get the incoming change, the lane's gated change, the Claim and the new caller list, pasted in.
+- Cap-hit precedence (operator 7): a cap-hit draft's fix pass is the batch; no further batch without the owner's yes.
+- Severity inflation (operator 8): the definition now needs something to go wrong (does not work, wrong information, misleads, blocks a task), needs every major to name what goes wrong and for whom, and says wording, spacing or style that misleads no one is a minor. The owner approves the wording with the plan.
+- Visibility (operator 9): a `## Majors recorded as minor` PR body section, required before the merge word is asked.
+- PR #5 (operator 10): read from origin (its sections 5 to 7 are a missing reviewer, plan-round minors, and the clean gate). Risks now name the three interactions and a conservative answer for each, settled in a plan revision for the owner by whichever PR merges second.
+
+Declined: none outright. Narrowed: the operator's "renewed applicability decision" for See it is met by the routing-off test on the incoming change, and by always re-running with routing on, rather than by new router code.
+
+Baseline, full: on Windows Git Bash, `gate-rules.test.sh` on 85f9272 took 1256 s and ended 43 passed, 2 failed (exit 1): "a hung reviewer is killed at the wall-clock limit" FAILS (a 2 s limit took 601 s), and `pgrep` is missing, so "no child of the hung reviewer survives" passes without testing anything. In WSL Ubuntu (node 20.20.0, git 2.43.0) the full `npm run verify` on 85f9272 passes: verify.cjs OK, route 42 of 42, triage 17 of 17, retro 36 of 36, exec 18 of 18, gate-rules 45 passed 0 failed, exit 0 in 99 s.
+
+## Round 2, Codex correctness (thread 01a29acf-3487-7a02-ac1f-9aeeebc49453, resumed)
+
+Revision 2 resolves earlier findings 1–3, 5, 7–9 in the plan text. The S3 edit remains limited to the intended sentence in both canonical copies. The Git rule now handles rename endpoints, deletions, binaries, merge-commit heads, moved merge bases, and ancestor cases conservatively. Retro’s exclusion, triage-label preservation, and Ship round-count contract are also addressed.
+
+Earlier findings 4 and 6 remain partially unresolved, and the revision introduces these majors:
+
+1. **Major: `docs/plans/2026-12-21-gate-rounds.md:92`: filing a See it minor does not make its failed flow acceptable to Ship.**  
+   The plan says post-batch See it minors are filed, but the planned `stages.md` edit only adds carried passes. Its existing line 111 still requires `failed = 0`; every other result blocks Ship unless explicitly waived. A failed flow classified minor therefore either continues blocking or gets reported as passing without a rule authorizing that interpretation.  
+   **Fix:** Define how filed See it minors affect stage state and failed-flow counts, and update Ship’s acceptance contract while preserving the observed failures.
+
+2. **Major: `docs/plans/2026-12-21-gate-rounds.md:68`: `SEE_IT: rerun` does not yet guarantee renewed browser evidence.**  
+   The unchanged applicability rule at `skill/references/stages.md:104` can immediately return `not_applicable` when See it is invoked again. The plan itself acknowledges that the router measures the lane rather than the incoming change. Also, a lane with `Flows: none` can receive incoming UI changes, but nothing supplies the flows needed for a valid browser pass. The optional `--routing` flag has no specified default or authoritative configuration source.  
+   **Fix:** Make `rerun` override the normal applicability skip, define how incoming changes acquire flows, and derive routing mode from configuration or default conservatively to rerun.
+
+3. **Major: `docs/plans/2026-12-21-gate-rounds.md:87`: the no-batch branch leaves later numbered rounds without a minor policy.**  
+   Suppose the first PASS and See it have no defects, so batch state becomes `none`. The final main integration then requires a numbered round because files overlap. That round can PASS with minors, but the first-PASS transition has already happened, and the “after the batch round” policy at line 89 cannot apply because no batch ran. The persistent state at line 112 provides no transition for this case.  
+   **Fix:** State whether `batch.state = none` closes the automatic batch opportunity, and explicitly apply the chosen minor policy to every subsequent numbered round.
+
+4. **Major: `docs/plans/2026-12-21-gate-rounds.md:160`: the documented proof path cannot establish Acceptance 6.**  
+   The plan records that `npm run verify` hangs on this machine, leaves that defect out of scope, and nevertheless requires the same command to pass at line 198. Running new checks separately establishes their results, but does not establish that the required complete command passes.  
+   **Fix:** Specify a supported environment where the complete proof command must finish successfully, or revise the proof command and Acceptance together to an executable, explicitly bounded verification procedure.
+
+The whole-sentence checks improve the earlier vocabulary-only verification, but they cannot resolve these contradictory or missing transitions. No additional production outcome-row exclusion is needed in `triage.cjs` or `verify.cjs`.
+
+No files were modified.
+
+VERDICT: REVISE
+
+## Round 2, Codex operator (thread 01a29ad1-51a2-7743-b070-ff9ca45f18f1, resumed)
+
+Revision 2 resolves most earlier findings, but several operational majors remain.
+
+| Round 1 finding | Resolution in plan text |
+|---|---|
+| 1. Merge-word handoff | New-head authorization fixed at line 81; remote freshness remains unspecified. |
+| 2. State fields | Shapes, writers, and numbered-round preservation added at lines 111–114. |
+| 3. Conflicting stale rules | Resolved at lines 42 and 109. |
+| 4. See it applicability | Resolved against the existing contract at line 68: routing on forces rerun; routing off retains its existing fallback. |
+| 5. Reviewer context | Resolved at line 73. |
+| 6. Batch transitions | Improved, but two paths remain incomplete below. |
+| 7. Cap-hit precedence | Resolved for the previously identified extra-batch problem at line 94. |
+| 8. Severity inflation | Resolved by the consequence requirement and explicit polish exclusion at line 97. |
+| 9. Demotion visibility | Resolved at lines 100 and 119–120. |
+| 10. PR #5 reconciliation | Resolved as an explicit integration prerequisite at lines 203–206. |
+
+1. **Major: the freshness check can compare stale local references.** [Plan:70](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:70>), [Plan:81](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:81>)  
+   The plan requires rerunning the script when main moves, but never requires fetching or reading live main. `origin/main` is a local reference. Another lane can merge remotely while this session repeatedly checks the same stale SHA. The new authorization rule is correct once movement is detected; detection is still missing.  
+   **Fix:** Require refreshing main before the final decision and immediately before Ship, and comparing the live PR head with the checked head before acting.
+
+2. **Major: filing a See it minor still leaves Ship blocked.** [Plan:92](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:92>), [Plan:105](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:105>)  
+   After the batch, a See it minor is filed instead of fixed. However, unchanged `skill/references/stages.md:111` accepts only a pass with `failed = 0`, `not_applicable`, or an explicit waiver. Filing the defect does not make the failed flow pass. Sessions must either stop despite following the batch rule or misreport the browser result.  
+   **Fix:** Explicitly route remaining See it failures through the existing owner waiver, or define a truthful, owner-approved acceptance state for filed minor defects.
+
+3. **Major: skipping the batch leaves later numbered rounds without a minor policy.** [Plan:87](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:87>), [Plan:89](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:89>)  
+   Consider: first PASS has no minors, See it passes, and `batch.state` becomes `none`. Final integration then requires a full numbered round because main touched a shared file. That round finds minors. They were not found at the first PASS, and there has been no “batch round,” so neither policy clearly applies. The unchanged default BLOCK path can restart minor-fixing rounds indefinitely.  
+   **Fix:** Define `none` as a settled batch decision and explicitly apply the post-batch policy to subsequent numbered rounds, unless the owner requests fixes.
+
+4. **Major: adopting at the next stage can bypass the new batch hook.** [Plan:202](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:202>)  
+   A lane finishing its current Gate under the old rules may produce its first PASS with accepted minors and no `batch` state. Its next stage is See it under the new rules, but the new batch decision belongs to Gate. The handoff does not require reconstructing that decision before Ship. Lanes already waiting for the merge word have the same problem.  
+   **Fix:** Either finish existing lanes under their pinned rules or require an explicit state-and-evidence reconciliation before their first stage under the new revision.
+
+5. **Major: the required proof has an unresolved prerequisite on the target platform.** [Plan:160](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:160>), [Plan:189](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:189>), [Plan:198](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:198>)  
+   The plan records that the required verification command hangs on this Windows machine, excludes its cause from scope, and still requires that command to pass. Running new checks separately establishes their results but cannot satisfy the full-suite acceptance criterion.  
+   **Fix:** Make the independent watchdog fix or a validated passing execution environment an explicit prerequisite to completing Prove.
+
+No files were modified.
+
+VERDICT: REVISE
+
+## Round 2, Gemini breadth (fresh run, round 2 brief)
+
+Here is the review of the rules across the requested files:
+
+### 1. How rounds are counted (S3)
+- `skill/SKILL.md:51`: "- **S3 Gate.** ... Infra rounds do not count as rounds." -> Covered by plan (Change 1).
+- `skill/references/stages.md:160`: "- **S3 Gate.** ... Infra rounds do not count as rounds." -> Covered by plan (Change 1).
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:179` and `421`: "- **S3 Gate.** ... Infra rounds do not count as rounds." -> Not covered by plan. Left contradicting the plan plainly.
+- `docs/plans/2026-09-19-dstack-8-jev-triage.md:23`: "skill/SKILL.md:  Infra rounds do not count as rounds." -> Not covered by plan. Left contradicting the plan plainly.
+
+### 2. A head change makes later stages stale
+- `skill/SKILL.md:24`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again." -> Covered by plan (Change 2).
+- `skill/references/state.md:29`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again." -> Covered by plan (Change 5).
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:152`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again." -> Not covered by plan. Left contradicting the plan plainly.
+
+### 3. See it needs a gate PASS at the current head
+- `skill/references/stages.md:104`: "**Needs:** `stages.gate.state = pass` at the current head" -> Covered by plan (Change 4).
+- `skill/references/stages.md:111`: "What Ship accepts from See it, exhaustively: `pass` at the current head ..." -> Covered by plan (Change 4).
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:369`: "**Needs:** `stages.gate.state = pass` at the current head" -> Not covered by plan. Left contradicting the plan plainly.
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:376`: "What Ship accepts from See it, exhaustively: `pass` at the current head ..." -> Not covered by plan. Left contradicting the plan plainly.
+
+### 4. Every in-scope finding is fixed in the round
+- `skill/references/stages.md:95`: "fix every in-scope finding in the round (majors and minors)" -> Covered by plan (Change 4).
+- `docs/plans/2026-09-12-dstack-1-skill-shell.md:364`: "fix every finding in the round (majors and minors)" -> Not covered by plan. Left contradicting the plan plainly.
+
+### 5. What blocks, and how severity is decided
+- `skill/references/gate-rules.md:16`: "Anything the diff breaks is in scope and blocks, even in a file the diff does not touch" -> Covered by plan (Change 3).
+- `skill/references/stages.md:99`: "... anything the diff breaks anywhere, including callers in untouched files, blocks ..." -> Covered by plan (Change 4).
+- `README.md:114`: "Anything the diff breaks anywhere, including callers in files it does not touch, blocks." -> Not covered by plan. Left contradicting the plan plainly.
+
+### 6. How Ship's and Retro's round counts are made
+- `skill/references/retro.md:35`: "Infra rounds are not rounds, per S4, and are excluded here too." -> Covered by plan (Change 7).
+- `skill/references/stages.md:121`: `rounds=<real rounds, infra excluded>` -> Covered by plan (Change 4).
+
+### 7. The fields of .dstack/state.json
+- `skill/SKILL.md:24` and `skill/references/state.md:27-29` define state values and fields -> Covered by plan (Change 5).
+
+VERDICT: REVISE
+
+
+### Claude's response (revision 3)
+
+Accepted, and how:
+- A filed See it minor blocks Ship (correctness 1, operator 2): stages.md's What Ship accepts gains a truthful case. The flow stays `fail`, and Ship takes it only when every failed flow is a See it minor filed after the batch and the owner's yes at Ship names each one. New state field `stages.see.filed_minors`, and a new see line form in pr-evidence.md.
+- What `rerun` means (correctness 2): `rerun` runs the plan's Flows again and does not decide applicability again. A lane whose See it was `not_applicable` has no flows, so the script prints `SEE_IT: unchanged (not_applicable)` and the merge-check reviewers judge the interaction (fixture o, G13). Routing is read from `routing.enabled` in the config; a missing or unreadable config counts as on (fixture n). The `--routing` flag is gone.
+- No-batch branch (correctness 3, operator 3): the post-batch policy now applies "once the batch is settled (`none` or `gated`)", in every later numbered round, including one a merge of main forces.
+- Proof command (correctness 4, operator 5): the full `npm run verify` now runs on Linux, which is WSL Ubuntu on this machine, where the baseline passes in full (above). Acceptance 6 says so. The Windows defect is pre-existing in files this lane does not touch, and is filed separately with the owner's yes.
+- Freshness (operator 1): `git fetch origin main` and a live PR head comparison before the script, before merging main, and immediately before Ship.
+- In-flight lanes (operator 4): the gate-rules.md intro says a lane that recorded a gate round before the rules reached the live skill finishes under the earlier rules, and records `stages.gate.rules`. The move's handoff lists those lanes.
+- README.md:114 (Gemini): edited, pinned by verify.cjs, and three README bullets added.
+
+Declined:
+- Gemini's earlier plan files (`docs/plans/2026-09-12-*`, `2026-09-19-*`): they record what was planned then and are not live rules. The plan's Class section now says so.
+
+## Round 3, Codex correctness (thread 01a29acf-3487-7a02-ac1f-9aeeebc49453, resumed)
+
+Revision 3 resolves the filed See it failure handling and the full-suite proof prerequisite. The S3 edit, Git decision rule, Retro exclusion, and triage-label preservation remain sound. Three majors remain:
+
+1. **Major: `docs/plans/2026-12-21-gate-rounds.md:73`: retaining `not_applicable` introduces an unchecked exemption.**  
+   A lane’s earlier applicability decision does not establish applicability after integration. For example, main can introduce a screen that consumes the lane’s changed server behavior; the files remain disjoint, but their combination creates visible behavior neither branch demonstrated. The claim that main already had its own See it is neither required nor verified, and separate browser evidence would not demonstrate that interaction anyway.
+
+   This also leaves `skill/SKILL.md:65` and `skill/references/stages.md:104` without an explicit exception to their applicability conditions. G6’s unconditional incoming-UI rerun guarantee at plan line 189 conflicts with the new exception.
+
+   **Fix:** Reassess applicability for previously `not_applicable` lanes after integration; if applicable, supply flows or require the existing explicit owner waiver, and align the contracts and guarantees.
+
+2. **Major: `docs/plans/2026-12-21-gate-rounds.md:122`: the record schema cannot represent the new output.**  
+   The script now produces `SEE_IT: unchanged (not_applicable)`, and fixture o requires it. However, every successful check must append a `merge_checks` entry whose `see_it` field permits only `"carry" | "rerun"`. A session following the plan must either violate the schema or misrecord its decision.
+
+   **Fix:** Add an explicit `unchanged` representation to the schema and test that this branch records the correct value and preserved applicability evidence.
+
+3. **Major: `docs/plans/2026-12-21-gate-rounds.md:112`: the duplicate Gate instruction still excludes the no-batch case.**  
+   Section 6 now correctly applies the later-minor policy when batch state is `none` or `gated` (line 97). But the planned edit to `stages.md` still says “after the batch round, majors only.” When the first PASS needs no batch, there is no batch round. A later BLOCK caused by integrating main therefore receives conflicting instructions: fix every finding under `stages.md`, or fix majors only under section 6. This leaves the earlier no-batch finding only partially resolved.
+
+   **Fix:** Replace the Gate exception with the same `batch.state = none or gated` condition used in section 6.
+
+Historical plan quotations need no edits; the new explanation correctly distinguishes them from live contracts. Neither `triage.cjs` nor `verify.cjs` needs another production outcome-row exclusion.
+
+No files were modified.
+
+VERDICT: REVISE
+
+## Round 3, Codex operator (thread 01a29ad1-51a2-7743-b070-ff9ca45f18f1, resumed)
+
+Revision 3 addresses the five round 2 findings in the plan text: freshness checks at line 58, truthful acceptance of filed See it minors at lines 100 and 115, the settled `none` branch at line 97, grandfathered lanes at lines 49 and 224, and a complete Linux proof path at lines 177–181 and 220. The earlier severity, reviewer-context, S3, demotion-visibility, and PR #5 fixes remain present.
+
+Two new majors remain:
+
+1. **Major: `not_applicable` is now preserved even when integration can make the lane visible.** [Plan:73](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:73>)  
+   For example, the lane changes a backend helper used only by background processing, so See it correctly records `not_applicable`. Meanwhile, main adds a screen that consumes that helper’s output. The files are disjoint, so the merge qualifies for a check, but the combined change now affects a screen. This rule unconditionally preserves `not_applicable`.
+
+   Main’s earlier screenshots exercised the old helper; they do not demonstrate the combined behavior. Reviewers checking interactions provide code review, not the browser evidence that the newly visible interaction requires. Fixture o and G13 would enforce this incorrect exemption.
+
+   **Fix:** Preserve `not_applicable` only after confirming that integration does not change applicability; otherwise identify the affected flows and run See it, or obtain an explicit owner waiver.
+
+2. **Major: the new script result cannot be represented faithfully in state.** [Plan:62](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:62>), [Plan:122](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:122>)  
+   The script now emits `SEE_IT: unchanged (not_applicable)`, but `stages.gate.merge_checks[].see_it` still permits only `carry` or `rerun`. A normal backend lane therefore produces a decision that its required state record cannot store. Parallel or resumed sessions must invent a value or conflate preserved non-applicability with a carried browser pass.
+
+   **Fix:** Add an explicit `unchanged` state value and define its relationship to `stages.see.state`, its applicability reason, and the prohibition on creating `carried_from` for evidence that never ran.
+
+Minor clarification: line 58 should explicitly repeat `git fetch origin main` at each named checkpoint, rather than leave “first” open to interpretation.
+
+No files were modified.
+
+VERDICT: REVISE
+
+## Round 3, Gemini breadth (fresh run, round 3 brief)
+
+**1. S3 (infra rounds and merge checks are not rounds)**
+- `skill/SKILL.md:51`: "Infra rounds do not count as rounds." Covered by the plan (Change 1 edits this).
+- `skill/references/stages.md:160`: "Infra rounds do not count as rounds." Covered by the plan (Change 1 edits this canonical copy).
+- `skill/references/class-rule.md:17`: "two consecutive real rounds..." The plan correctly notes this is consistent because merge checks are not "real rounds".
+- `skill/references/routing.md:131`: "compares across rounds (S3)." The plan explicitly notes this is consistent.
+- `skill/references/triage.md:9`: "S3 asked..." The plan explicitly notes this is consistent.
+- `skill/scripts/triage.cjs:134`: "...so it is not a round" (about infra rounds). Consistent.
+
+**2. A head change makes later stages stale (merge-check exception)**
+- `skill/SKILL.md:24`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again." Covered by the plan (Change 2 adds the exception).
+- `skill/references/state.md:29`: "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to stale and must run again." Covered by the plan (Change 5 adds the exception).
+- `skill/references/stages.md:95`: "Prove again (which marks Gate stale and re-runs)". Consistent, as a regular fix-commit Prove still marks Gate stale and is unaffected by the merge check exception.
+
+**3. See it needs a gate PASS at the current head (now also a carried pass)**
+- `skill/references/stages.md:104`: "Needs: `stages.gate.state = pass` at the current head". Covered by the plan (Change 4 adds the carried pass).
+- `skill/references/stages.md:111`: "What Ship accepts from See it... `pass` at the current head..." Covered by the plan (Change 4 adds the two cases).
+- `README.md:117`: "Ship still needs a clean gate PASS at the live head." Consistent, as a passed merge check is a gate PASS at the merge head.
+
+**4. Every in-scope finding is fixed in the round (now: majors only after the batch round)**
+- `skill/references/stages.md:95`: "fix every in-scope finding in the round (majors and minors)". Covered by the plan (Change 4 adds "; after the batch round, majors only").
+- `skill/references/stages.md:99`: "... anything the diff breaks anywhere, including callers in untouched files, blocks ..." Covered by the plan (Change 4 closing summary edit).
+- `README.md:117`: "...needs one fix pass with a 1-round gate..." Consistent, as the plan specifies the cap-hit draft's fix pass counts as the batch.
+
+**5. What blocks, and how severity is decided**
+- `skill/references/gate-rules.md:16`: "...is a finding and blocks." Covered by the plan (Change 3 edits line 15/16).
+- `skill/references/gate-rules.md:18`: "Anything the diff breaks is in scope and blocks..." Covered by the plan (Change 3 edits this sentence).
+- `README.md:114`: "Anything the diff breaks anywhere, including callers in files it does not touch, blocks." Covered by the plan (Change 7 edits this).
+- `skill/references/triage.md:33`: "A finding the reviewer called a blocker is a major whatever the reading says." Consistent. The plan specifies Triage behavior (S8) is unchanged; the adjudicator makes the final call on whether a reviewer's major is actually a minor based on Section 7.
+
+**6. How Ship's and Retro's round counts are made**
+- `skill/references/stages.md:121`: Ship retro row: "rounds=<real rounds, infra excluded>". Covered by the plan (Change 4 edits this).
+- `skill/references/retro.md:35`: "Infra rounds are not rounds, per S4, and are excluded here too." Covered by the plan (Change 8 adds merge checks).
+- `skill/scripts/retro.cjs:174`: `joinOutcomes` skips infra rows. Covered by the plan (Change 9 updates `retro.cjs` to also skip `round === "merge"`).
+
+**7. The fields of .dstack/state.json**
+- `skill/references/state.md:15` (and others): Details the shape of the state file. Covered by the plan (Change 5 adds the new fields). No existing schema statements are left contradicting.
+
+VERDICT: APPROVED
+
+
+### Claude's response (revision 4)
+
+Gemini APPROVED, so it does not run again unless revision 4 changes a rule it checked; revision 4 changes only the See it recheck, state values and one stages.md condition, which Codex reviews.
+
+Accepted, and how:
+- Keeping `not_applicable` (correctness 1, operator 1): replaced. A lane whose See it was `not_applicable` now gets `SEE_IT: recheck`, never `carry`. See it decides applicability again at the merge head by its own rule, and the merge-check reviewers are also asked whether main's incoming change makes the lane's change visible on any screen. A yes from either makes See it apply, with flows from a plan revision (owner's yes) or the existing owner waiver. Fixtures o and p, G13 rewritten; G6 now names lanes with See it evidence.
+- State cannot hold the new value (correctness 2, operator 2): `merge_checks[].see_it` is `carry`, `rerun` or `recheck`. `carried_from` is written only on `carry`. The state.md stale exception marks See it stale on `rerun` or `recheck`.
+- stages.md's Gate exception (correctness 3): it now uses the same condition as section 6, "once the batch is settled (`none` or `gated`)", and verify.cjs pins it.
+- Fetch at each checkpoint (operator minor): the sentence now runs `git fetch origin main` at each of the three points.
+
+## Round 4, Codex correctness (thread 01a29acf-3487-7a02-ac1f-9aeeebc49453, resumed)
+
+No remaining major findings. Revision 4 resolves the earlier issues in the plan text:
+
+- Lines 73 and 113 require reassessing previously `not_applicable` lanes, with flows or an explicit owner waiver when verification becomes applicable.
+- Lines 120–122 consistently represent `recheck` and invalidate See it evidence appropriately.
+- Lines 97 and 112 use the same settled-batch condition, covering both `none` and `gated`.
+
+The S3 replacement preserves identical canonical copies and changes no other stop-rule text. The Git decision rule covers the requested history and file edge cases. Retro’s exclusions and labels remain consistent, and the Linux proof procedure addresses the Windows baseline limitation.
+
+I found no new major contradiction or unprovable guarantee. No files were modified.
+
+VERDICT: APPROVED
+
+## Round 4, Codex operator (thread 01a29ad1-51a2-7743-b070-ff9ca45f18f1, resumed)
+
+The round 3 findings are resolved in the plan text:
+
+- Line 73 requires an applicability recheck, with flows or an explicit waiver when integration makes the lane visible.
+- Lines 120–124 consistently represent `recheck`, invalidate See it, and prohibit carrying nonexistent evidence.
+- Line 58 explicitly fetches at all three checkpoints.
+- Line 112 also fixes the duplicate Gate instruction for `batch.state = none`.
+
+One major remains in the earlier activation fix.
+
+**Major: grandfathering misses a lane whose first Gate is already running.** [Plan:49](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:49>), [Plan:225](<C:/Users/Owner/Desktop/Claude Code Projects/dstack-gate-rounds/docs/plans/2026-12-21-gate-rounds.md:225>)
+
+The cutoff covers lanes that **recorded** a round before activation. But `skill/references/stages.md:85` records the outcome when the round ends; nothing requires recording its rules revision before dispatch.
+
+A session can start its first Gate under the old rules, remain running while the live junction changes, then record its first PASS afterward. It misses grandfathering despite having executed the old process. Its next stage reads the new rules, with the first-PASS batch decision already missed and no `batch` state. This recreates the mixed-rules handoff the earlier finding identified.
+
+**One-line fix:** Grandfather every lane whose Gate has **started** before activation, including unfinished first rounds, and record its rules revision before reviewer dispatch.
+
+No other majors found. No files were modified.
+
+VERDICT: REVISE
+
+While round 4 ran, the plan's proof section was corrected to the finished Windows baseline (43 passed, 2 failed, 21 minutes); no rule changed.
+
+### Claude's response (revision 5)
+
+Accepted (operator 1): the cutoff is now when Gate starts, not when a round is recorded. Gate writes `stages.gate.rules: "2026-12-21"` before dispatching the first reviewer of a lane's first round. A lane with any gate round started or recorded and no stamp follows the earlier rules to the end, which covers a first round still running when the live skill moves. state.md defines the field; the Risks line on the move says the same.
+
+Correctness approved revision 4; revision 5 changes only this cutoff, and both Codex passes review it in round 5, the last round under MAX_ROUNDS=5.
+
+## Round 5, Codex correctness (thread 01a29acf-3487-7a02-ac1f-9aeeebc49453, resumed)
+
+No remaining major findings.
+
+Revision 5 resolves the activation issue in the plan text: lines 49 and 126 require the rules stamp before first reviewer dispatch and prohibit adding it to an already-started unstamped lane. Line 225 explicitly includes unfinished first rounds.
+
+Earlier fixes remain intact: identical canonical S3 edits, conservative Git decisions, consistent See it transitions, settled-batch handling, correct Retro exclusions and labels, and a supported full-proof environment. I found no new correctness contradiction or unprovable guarantee.
+
+No files were modified.
+
+VERDICT: APPROVED
+
+## Round 5, Codex operator (thread 01a29ad1-51a2-7743-b070-ff9ca45f18f1, resumed)
+
+No remaining major findings.
+
+The activation fix is present in the plan itself: lines 49, 126, and 225 stamp the rules version before reviewer dispatch and grandfather lanes whose first Gate is still running.
+
+The earlier fixes remain consistent: head-specific approval, repeated freshness checks, S3 counting, batch and cap-hit handling, See it rechecks and waivers, PR-body demotion evidence, and PR #5 reconciliation. I found no new major introduced by revision 5.
+
+No files were modified.
+
+VERDICT: APPROVED
+
+## Result
+
+Converged in 5 rounds on revision 5: Codex correctness APPROVED (rounds 4 and 5), Codex operator APPROVED (round 5), Gemini breadth APPROVED (round 3, on revision 3; revisions 4 and 5 changed only the See it recheck, state values, one stages.md condition and the rules stamp, which both Codex passes reviewed). Next: the owner's yes (S1), then Build.
