@@ -14,8 +14,8 @@ Read this when you are writing the file. Routing a stage does not need the field
         "plan":    { "state": "done", "at": "<iso>", "codex_review": "APPROVED", "owner_yes": "<iso>", "tier": "deep", "model": "<id>" },
         "build":   { "state": "done", "at": "<iso>", "by": "codex", "fix_rounds": 1, "tier": "standard", "model": "<id>" },
         "prove":   { "state": "done", "at": "<iso>", "head": "<full sha>", "guarantees": 6, "seen_to_fail": 6, "tool": "scripts/ci/mutate.cjs" },
-        "gate":    { "rules": "2026-12-21", "state": "pass", "at": "<iso>", "head": "<full sha>", "round": 2, "majors": 0, "distinct": 2, "unread": 0, "runner": "review-loop3.sh", "concurrency": 1, "tier": "max", "model": "<id>" },
-        "see":     { "state": "not_built", "note": "UI claims are on a source guard only" },
+        "gate":    { "rules": "2026-12-21", "state": "pass", "at": "<iso>", "head": "<full sha>", "round": 2, "majors": 0, "distinct": 2, "unread": 0, "runner": "review-loop3.sh", "concurrency": 1, "tier": "max", "model": "<id>", "batch": { "state": "gated", "after_round": 1, "minors": ["<finding id>"], "see_it_defects": ["<id>"], "commit": "<full sha>", "round": 2, "owner_yes": [] } },
+        "see":     { "state": "not_built", "note": "UI claims are on a source guard only", "filed_minors": [] },
         "ship":    { "state": "pending" },
         "watch":   { "state": "not_built", "note": "deploy is unwatched; treat as unknown" },
         "retro":   { "state": "not_built", "note": "counted by hand from review-loop.log" }
@@ -33,6 +33,8 @@ Read this when you are writing the file. Routing a stage does not need the field
 
 ## Who writes each
 
+- `stages.gate.batch`: written by Gate. `{ "state": "none" | "open" | "gated", "after_round": <n>, "minors": ["<finding id>"], "see_it_defects": ["<id>"], "commit": "<full sha>", "round": <n>, "owner_yes": ["<iso>: <which minors>"] }`. `none` when the first PASS left nothing to fix, `open` from the first PASS until the batch round runs, `gated` after it. Reset only by a new plan revision.
+- `stages.see.filed_minors`: written by See it, a list of `{ "flow": "<name>", "issue": "<link>" }` for failed flows filed after the batch.
 - `stages.gate.rules`: `"2026-12-21"`, written by Gate before the first reviewer of the lane's first round is dispatched. A lane with any gate round started or recorded and no stamp follows the earlier rules to the end; Gate never adds the stamp to such a lane.
 
 `/dstack` with no argument prints this file as a table and names the next stage.

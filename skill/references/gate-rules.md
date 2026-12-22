@@ -109,6 +109,20 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
 
 **Afterwards.** The draft gets one short fix pass with a 1-round gate. It merges only after that pass gives a clean PASS at the live head, on the owner's explicit say-so, like any other PR.
 
+## 6. Minors: one batch after the first PASS
+
+- Up to the first PASS nothing changes: on BLOCK, fix every in-scope finding (majors and minors), Prove, Gate again.
+- At the first PASS:
+  1. Run See it at the PASS head straight away, or record `not_applicable` by its own rule. Classify each See it defect by section 7: a See it major is a BLOCK.
+  2. If the PASS left no accepted in-scope minors and See it found no defects, there is no batch: `stages.gate.batch.state = "none"`, and the PR goes on to the final merge check and the merge word.
+  3. Otherwise, the batch: answer the class rule once for every accepted minor and every See it defect, fix them all in one commit, Prove, then one numbered gate round (the batch round), then See it again at the new head.
+- Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in every later numbered round, including one a merge of main forces:
+  - majors take the normal BLOCK path, S3 applies, and the fix commit fixes majors only;
+  - minors are filed as GitHub issues and listed in the PR body under `## Minors filed after the batch` (pr-evidence.md), not fixed;
+  - a See it major is a BLOCK. A See it minor is filed the same way, and its flow stays `fail`: Ship accepts it only when the owner's yes at Ship names each filed See it minor (stages.md, What Ship accepts).
+- The owner can ask for any minor to be fixed now, at any point. That yes is recorded in `stages.gate.batch.owner_yes`, and the fix goes in the next fix commit.
+- **The cap-hit draft comes first.** On a cap-hit draft (section 4), its one fix pass with a one-round gate is the batch. Minors left after it are filed, and no further batch runs without the owner's yes.
+
 ## 7. What counts as a major
 
 > A finding is a major only if, left as it is, something goes wrong for a customer, a visitor or the owner: something does not work, shows wrong information, misleads them, or stops them finishing what they came to do. A finding that breaks a safety guarantee is always a major: private data or files reachable by someone who should not reach them, money charged or moved wrongly, sign-in or access checks weakened, or data lost or corrupted. Every major names what goes wrong and for whom. Wording, spacing or style that misleads no one and blocks nothing is a minor. A gap in a test, a test helper, plan wording, docs or a process script is a minor, unless it leaves a safety guarantee unproven or hides a defect of the first kind; then it is a major, and the finding says which.

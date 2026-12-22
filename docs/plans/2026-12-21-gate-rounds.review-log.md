@@ -480,3 +480,11 @@ Codex thread 01a29c02-9cf1-7971-9176-70119b7d9567. Changed README.md, gate-rules
 Codex's report: each pin fails when one word in it changes (nine single-word mutations), and the adjudication fixture fails when Retro groups by `adjudicated`. Its proof run failed exec fixture R4c inside its sandbox, and its WSL attempt was refused by the sandbox.
 
 Claude's verdict: diff read in full, in scope, no em dashes. Outside the sandbox on Windows: verify OK, route 42/42, triage 17/17, retro 37/37, exec 18/18 (so R4c was a sandbox artifact). Full `npm run verify` in WSL Ubuntu: every suite OK, gate-rules 45 passed 0 failed, exit 0 in 69 s. Accepted. Two README consistency edits ("four rules", the verify sentence) carried into Phase C.
+
+### Phase B: one minors batch (section 6)
+
+Same Codex thread, resumed. Changed gate-rules.md (section 6), stages.md (On BLOCK's settled-batch exception, the On PASS pointer, the filed See it minor case in What Ship accepts), state.md (`stages.gate.batch`, `stages.see.filed_minors`), pr-evidence.md (the accepted-minor see line, `## Minors filed after the batch`), README.md (one bullet), verify.cjs (six whole-sentence pins).
+
+Codex's report: each of the six pins fails when one word in it changes. Exec R4c failed again inside its sandbox only.
+
+Claude's verdict: diff read in full, matches the plan's section 6 text, in scope, no em dashes. Windows: verify OK, exec 18/18. Full `npm run verify` in WSL: every suite OK, gate-rules 45 passed 0 failed, exit 0 in 69 s. Accepted. The On PASS line's missing full stop carried into Phase C.

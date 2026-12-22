@@ -397,6 +397,12 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/gate-rules.md", "A lane whose Gate started without that stamp, whether a round was recorded or is still running, started under the earlier rules and finishes under them (every in-scope finding fixed each round, every merge of main a full round)."],
     ["../README.md", "Anything the diff breaks anywhere, including callers in files it does not touch, is in scope, and blocks when it is a major."],
     ["references/pr-evidence.md", "## Majors recorded as minor"],
+    ["references/gate-rules.md", "majors take the normal BLOCK path, S3 applies, and the fix commit fixes majors only;"],
+    ["references/gate-rules.md", "minors are filed as GitHub issues and listed in the PR body under `## Minors filed after the batch` (pr-evidence.md), not fixed;"],
+    ["references/gate-rules.md", "Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in every later numbered round, including one a merge of main forces:"],
+    ["references/stages.md", "Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again."],
+    ["references/stages.md", "What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it."],
+    ["references/pr-evidence.md", "## Minors filed after the batch"],
   ];
   for (const [file, sentence] of pins) {
     if (!normalize(read(file)).includes(normalize(sentence)))

@@ -18,7 +18,7 @@ The owner reads this and never the diff. Every section is present and non-empty,
     build:   done, by codex, <n> fix rounds   | done, by claude, because codex fix rounds spent
     prove:   done, <n> guarantees, <n> seen to fail, proof command green, on <short sha>
     gate:    pending   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>   | block, <majors> majors, see comment
-    see:     pending   | pass at <short sha>, <n> flows, 0 fail   | fail, <n> of <m> flows   | not_applicable, no client/ change   | not_built, UI claims on a source guard only   | waived by the owner <date>: "<their words>"
+    see:     pending   | pass at <short sha>, <n> flows, 0 fail   | fail, <n> of <m> flows   | fail, <n> of <m> flows, minor, filed <issue links>, accepted by the owner <date>: "<their words>"   | not_applicable, no client/ change   | not_built, UI claims on a source guard only   | waived by the owner <date>: "<their words>"
     ship:    pending   | merged <short squash sha>, containment verified file by file; ticket <state>; email <state>; deploy <state>
     watch:   pending   | not_built, deploy is unwatched, treat as unknown   | green   | broke: <what>
     retro:   pending   | counted in the week of <date>   | not_built, counted by hand from review-loop.log lines <a>-<b>
@@ -74,6 +74,9 @@ Conditional sections, only when they apply, placed after Rollback and before the
 
     ## Majors recorded as minor
     Required whenever the adjudicator recorded a reviewer's major as a minor, one bullet each as references/gate-rules.md section 7 says.
+
+    ## Minors filed after the batch
+    One bullet each with the issue link.
 
     ## Follow-up tickets (pre-existing, out of scope)
     Problems that already existed before this change, one bullet each with file:line. They cost no fix round and do not count toward the cap-hit decision.

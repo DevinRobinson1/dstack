@@ -92,7 +92,9 @@ Gemini is at Gate for the reason the `needs: ["text", "agent"]` note below alrea
 
 How: the runner (Plan 3) dispatches up to three PRs at once, each lane with its own `DATABASE_URL_TEST`, with auto-merge off. Until it lands, `review-loop3.sh` one at a time, which never merges. Read the reviews at the paths in `verdict.json`'s `codex.reviewFile` and `grok.reviewFile`, never a `.md` by name: a round directory is reused. Compare `verdict.head` to the live PR head before acting on any finding; if they differ, the round is about a different commit and does not count.
 
-On BLOCK: read each reviewer's findings as they land and begin the class rule on them. Edit nothing until all three reviews are in against the same head. Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors), then Prove again (which marks Gate `stale` and re-runs), then Gate again.
+On BLOCK: read each reviewer's findings as they land and begin the class rule on them. Edit nothing until all three reviews are in against the same head. Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again.
+
+On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final merge check)
 
 **A verdict is adjudicated, never obeyed, and a breadth reviewer makes that rule load-bearing.** A finding about code this diff does not touch is real and is filed for its own change; it is not fixed here, because widening a PR to chase pre-existing debt is how a narrow claim stops being provable. It stays on the list the adjudicator reads and keeps the severity its reviewer gave it, which is S8 untouched. What it does not do is count toward S3's in-scope comparison or hold the PR. Gemini surfaces these most often by design, since looking outside the diff is its whole assignment, so a round where it returns BLOCK on nothing but out-of-diff findings is a PASS with filings, and the PR comment says exactly that.
 
@@ -108,7 +110,7 @@ On BLOCK: read each reviewer's findings as they land and begin the class rule on
 
 How: `scripts/ci/see-it.cjs` (Plan 4) using the repo's installed `@playwright/test`. Until it lands, this stage writes `not_built` with note `UI claims are on a source guard only`, and the PR Stages block carries that line. Gemini is not a code reviewer here and gets no vote on code.
 
-What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or `not_applicable` with its reason; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it. Every other state (`pending`, `unknown`, `not_built`, `stale`, missing, a pass at an older head, or zero flows executed) blocks Ship.
+What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it. The failed flows stay recorded as failed. Every other state (`pending`, `unknown`, `not_built`, `stale`, missing, a pass at an older head, or zero flows executed) blocks Ship.
 
 ## 7. Ship
 
