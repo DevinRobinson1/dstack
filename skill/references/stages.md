@@ -94,7 +94,7 @@ How: the runner (Plan 3) dispatches up to three PRs at once, each lane with its 
 
 On BLOCK: read each reviewer's findings as they land and begin the class rule on them. Edit nothing until all three reviews are in against the same head. Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again.
 
-On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final merge check)
+On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final merge check).
 
 **A verdict is adjudicated, never obeyed, and a breadth reviewer makes that rule load-bearing.** A finding about code this diff does not touch is real and is filed for its own change; it is not fixed here, because widening a PR to chase pre-existing debt is how a narrow claim stops being provable. It stays on the list the adjudicator reads and keeps the severity its reviewer gave it, which is S8 untouched. What it does not do is count toward S3's in-scope comparison or hold the PR. Gemini surfaces these most often by design, since looking outside the diff is its whole assignment, so a round where it returns BLOCK on nothing but out-of-diff findings is a PASS with filings, and the PR comment says exactly that.
 
@@ -103,14 +103,14 @@ On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final
 ## 6. See it
 
 **Who:** a real browser drives the app on the lane. Gemini judges the screenshots against the plan's Flows. Claude adjudicates Gemini the way it adjudicates Codex and Grok.
-**Needs:** `stages.gate.state = pass` at the current head, and the plan's Flows section. Routing decides whether this stage applies: `route.cjs --stage see --head <sha>` asks whether a customer would notice, and below the configured mark this stage writes `not_applicable` with the probability as its reason and returns; that needs no yes. With routing off, the fallback is the old test, a diff that touches nothing under `client/`. An unknown always runs.
+**Needs:** `stages.gate.state = pass` at the current head, or, after a merge check whose `SEE_IT` line said `carry`, a pass carried to the merge head that names its source head in `stages.see.carried_from`, and the plan's Flows section. Routing decides whether this stage applies: `route.cjs --stage see --head <sha>` asks whether a customer would notice, and below the configured mark this stage writes `not_applicable` with the probability as its reason and returns; that needs no yes. With routing off, the fallback is the old test, a diff that touches nothing under `client/`. An unknown always runs. A run after `SEE_IT: rerun` runs the plan's Flows without deciding applicability again; a run after `SEE_IT: recheck` decides applicability again at the merge head, counting a merge-check reviewer's yes to the visibility question as applies.
 **Produces:** per named flow: a before screenshot, an after screenshot, Gemini's one-paragraph read, and pass or fail, attached to the PR under the See it section; and `stages.see` with `head`, `flows`, `passed`, `failed`.
 **Owner reads:** the screenshots. The one stage where they judge the work directly.
 **Stop:** see "What Ship accepts" below, enforced by Ship's pre-flight.
 
 How: `scripts/ci/see-it.cjs` (Plan 4) using the repo's installed `@playwright/test`. Until it lands, this stage writes `not_built` with note `UI claims are on a source guard only`, and the PR Stages block carries that line. Gemini is not a code reviewer here and gets no vote on code.
 
-What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it. The failed flows stay recorded as failed. Every other state (`pending`, `unknown`, `not_built`, `stale`, missing, a pass at an older head, or zero flows executed) blocks Ship.
+What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or the same carried pass, with the same named source head and merge check; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it. The failed flows stay recorded as failed. A pass at an older head without `carried_from` still blocks Ship. Every other state (`pending`, `unknown`, `not_built`, `stale`, missing, a pass at an older head, or zero flows executed) blocks Ship.
 
 ## 7. Ship
 
@@ -120,7 +120,7 @@ What Ship accepts from See it, exhaustively: `pass` at the current head with `fl
 **Owner reads:** the merge list page, one row per PR: claim, proof line, verdict, ticket outcome, email outcome, deploy state.
 **Stop:** S5, S6.
 
-**Retro:** after the merge, `node scripts/retro.cjs --record ship pr=N rounds=<real rounds, infra excluded> minutes=<intake to merge>`. This is the row question 5 pairs against the risk index.
+**Retro:** after the merge, `node scripts/retro.cjs --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`. This is the row question 5 pairs against the risk index.
 
 How, and what each step proves:
 1. `gh pr view N --json baseRefName` says `main`. Proves the base, nothing else.
@@ -159,7 +159,7 @@ Canonical. Identical to SKILL.md's block; the verifier fails if they differ.
 <!-- dstack-stop-rules-begin -->
 - **S1 Plan.** No build starts unless BOTH are true: Codex wrote `VERDICT: APPROVED` on the plan, and the owner said yes. For a change Routing measures as skippable, or under twenty lines with routing off, the Codex review may be skipped; the owner’s yes may never be skipped.
 - **S2 Prove.** A mutation that stays green is a test that proves nothing. Fix the test or drop the guarantee. A dropped guarantee is removed from the plan's Acceptance and from the PR Claim in the same commit, and if Acceptance changed, Plan runs again for the owner’s yes.
-- **S3 Gate.** Compare each round's in-scope major count to the previous real round's, counted by distinct idea and not by finding when Triage can compare them. Infra rounds do not count as rounds. After two consecutive comparisons where the count did not fall, stop: hand over on the PR with two options and do not run a third.
+- **S3 Gate.** Compare each round's in-scope major count to the previous real round's, counted by distinct idea and not by finding when Triage can compare them. Infra rounds and merge checks do not count as rounds. After two consecutive comparisons where the count did not fall, stop: hand over on the PR with two options and do not run a third.
 - **S4 Gate.** An `infra` verdict is not a verdict. Triage classifies a failed run before the round is counted, and an unsure reading is infra. Retry once. If it is infra again, hold and say so in the state file.
 - **S5 Ship.** A ticket-backed PR ships in exactly one of two ways. Closes-ticket: the marker from `ticket-directive.cjs --lookup FS-NN` is on the PR and matches the live id and customer message count. Partial-fix: no marker, and the PR body says why the ticket cannot close and what the customer must do, and the owner’s yes names it as a partial fix. Any other shape does not merge.
 - **S6 Ship.** Nothing merges on a conversation. Only the owner’s explicit say-so, only a gate PASS whose `head` equals the live PR head, only `--match-head-commit <full sha>`. The gate runner is invoked with auto-merge off, and Gate refuses to run if `shop.config.json` has `autoMergeOnPass` true.

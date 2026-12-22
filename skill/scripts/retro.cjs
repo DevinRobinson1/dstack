@@ -172,6 +172,7 @@ function joinOutcomes(rows) {
   const blocked = new Map();
   for (const o of outcomes) {
     if (o.infra) continue; // an infra round is not a round, per S4
+    if (o.round === "merge") continue; // a merge check is not a numbered round, per S3
     const k = `${o.pr}:${o.head}`;
     blocked.set(k, (blocked.get(k) || false) || o.blocked === true);
   }

@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Decide whether merging main needs a merge check or a numbered round.
+// Every git call reads the lane in the working directory, never a shell string.
+"use strict";
+
+const fs = require("fs");
+const { spawnSync } = require("child_process");
+
+const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+function decide(gitRunner, opts) {
+  const state = opts.state;
+  const seeState = state && state.stages && state.stages.see && state.stages.see.state;
+  let incoming = null;
+  const result = {
+    laneHead: `${opts.head} (unresolved)`, main: `${opts.main} (unresolved)`,
+    mergeCheck: "round", mergeReason: "", seeIt: "rerun", seeReason: "",
+    uiPaths: [], shared: null, conflict: "not checked", exitCode: 1,
+  };
+
+  function see() {
+    result.uiPaths = incoming === null ? [] : incoming.filter((p) => p.startsWith(opts.uiPrefix || "client/"));
+    if (seeState === "not_applicable") {
+      result.seeIt = "recheck";
+      result.seeReason = "not_applicable before";
+    } else if (seeState !== "pass" && seeState !== "fail") {
+      result.seeIt = "rerun";
+      result.seeReason = `no See it evidence: ${seeState || "missing"}`;
+    } else if (incoming === null) {
+      result.seeIt = "rerun";
+      result.seeReason = "incoming paths unknown";
+    } else if (result.uiPaths.length) {
+      result.seeIt = "rerun";
+      result.seeReason = result.uiPaths[0];
+    } else {
+      const enabled = opts.config?.routing?.enabled;
+      result.seeIt = enabled === false ? "carry" : "rerun";
+      result.seeReason = enabled === false ? "" : enabled === true ? "routing on" : "routing unknown";
+    }
+  }
+  function round(reason) {
+    result.mergeReason = reason;
+    return result;
+  }
+  function git(args) {
+    const r = gitRunner(args);
+    if (!r || typeof r.stdout !== "string" || !Number.isInteger(r.status))
+      throw new Error("git did not return a status and text output");
+    return r;
+  }
+  function error(r, fallback) {
+    return new Error((r.stderr || "").trim().split(/\r?\n/)[0] || fallback);
+  }
+  function resolve(rev) {
+    const r = git(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]);
+    if (r.status !== 0) throw error(r, `cannot resolve ${rev}`);
+    const sha = r.stdout.trim();
+    if (!SHA.test(sha)) throw new Error(`unreadable revision ${rev}`);
+    return sha;
+  }
+  function ancestor(a, b) {
+    const r = git(["merge-base", "--is-ancestor", a, b]);
+    if (r.status !== 0 && r.status !== 1) throw error(r, "ancestor check failed");
+    if (r.stdout.trim()) throw new Error("unreadable ancestor check");
+    return r.status === 0;
+  }
+  function paths(base, side) {
+    const r = git(["diff", "--name-only", "-z", "--no-renames", base, side]);
+    if (r.status !== 0) throw error(r, "path diff failed");
+    if (!r.stdout) return [];
+    if (!r.stdout.endsWith("\0")) throw new Error("unreadable path diff");
+    const list = r.stdout.slice(0, -1).split("\0");
+    if (list.some((p) => !p)) throw new Error("unreadable path diff");
+    return list;
+  }
+
+  see();
+  try {
+    result.laneHead = resolve(opts.head);
+    result.main = resolve(opts.main);
+    const gate = state && state.stages && state.stages.gate;
+    let gateHead = null;
+    if (gate && gate.state === "pass" && typeof gate.head === "string") {
+      try { gateHead = resolve(gate.head); } catch { /* no verified PASS */ }
+    }
+    if (!gate || gate.state !== "pass" || gateHead !== result.laneHead)
+      return round(`no gate PASS at ${result.laneHead.slice(0, 7)}`);
+
+    const bases = git(["merge-base", "--all", result.laneHead, result.main]);
+    if (bases.status !== 0 && bases.status !== 1) throw error(bases, "merge base failed");
+    const baseList = bases.stdout.trim() ? bases.stdout.trim().split(/\r?\n/) : [];
+    if (baseList.some((b) => !SHA.test(b))) throw new Error("unreadable merge base");
+    if (baseList.length !== 1) return round("merge base");
+    if (bases.status !== 0) throw error(bases, "merge base failed");
+    if (ancestor(result.main, result.laneHead)) {
+      result.mergeCheck = "none";
+      result.mergeReason = "main is already in the lane";
+      result.exitCode = 3;
+      return result;
+    }
+    if (ancestor(result.laneHead, result.main)) return round("main already contains the lane");
+
+    const base = baseList[0];
+    const lanePaths = paths(base, result.laneHead);
+    incoming = paths(base, result.main);
+    see();
+    const laneSet = new Set(lanePaths);
+    result.shared = incoming.filter((p) => laneSet.has(p));
+    if (result.shared.length) return round(`shared files: ${result.shared.join(", ")}`);
+
+    const merge = git(["merge-tree", "--write-tree", result.laneHead, result.main]);
+    if (merge.status === 1) {
+      result.conflict = "yes";
+      return round("conflict");
+    }
+    if (merge.status !== 0) throw error(merge, "merge-tree failed");
+    if (!SHA.test(merge.stdout.trim())) throw new Error("unreadable merge-tree output");
+    result.conflict = "no";
+    result.mergeCheck = "check";
+    result.exitCode = 0;
+    return result;
+  } catch (e) {
+    return round(`git error: ${String(e.message).split(/\r?\n/)[0]}`);
+  }
+}
+
+function readJSON(file, missing) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (e) { return e.code === "ENOENT" ? missing : "unreadable"; }
+}
+
+function main(argv) {
+  const flags = new Set(["--state", "--head", "--main", "--ui-prefix", "--config"]);
+  const args = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!flags.has(argv[i]) || !argv[i + 1] || argv[i + 1].startsWith("--") || args[argv[i]] !== undefined) {
+      console.error(`merge-check.cjs: unknown, duplicate or missing flag value: ${argv[i]}`);
+      return 2;
+    }
+    args[argv[i]] = argv[i + 1];
+  }
+  if (!["--state", "--head", "--main"].every((f) => args[f])) {
+    console.error("Usage: node merge-check.cjs --state <file> --head <rev> --main <rev> [--ui-prefix client/] [--config dstack.config.json]");
+    return 2;
+  }
+  const rawState = readJSON(args["--state"], null);
+  const result = decide((gitArgs) => spawnSync("git", gitArgs, {
+    cwd: process.cwd(), encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+  }), {
+    state: rawState === "unreadable" ? null : rawState,
+    head: args["--head"], main: args["--main"], uiPrefix: args["--ui-prefix"] || "client/",
+    config: readJSON(args["--config"] || "dstack.config.json", null),
+  });
+  // Keep the report at six lines even when git paths or errors contain newlines.
+  const line = (s) => String(s).replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+  console.log(`LANE_HEAD: ${line(result.laneHead)}`);
+  console.log(`MAIN: ${line(result.main)}`);
+  console.log(`MERGE_CHECK: ${result.mergeCheck}${result.mergeCheck === "check" ? "" : ` (${line(result.mergeReason)})`}`);
+  console.log(`SEE_IT: ${result.seeIt}${result.seeIt === "carry" ? "" : ` (${line(result.seeReason)})`}${result.seeIt === "recheck" && result.uiPaths.length ? ` ${result.uiPaths.map(line).join(", ")}` : ""}`);
+  console.log(`SHARED_FILES: ${result.shared === null ? "not checked" : result.shared.length ? result.shared.map(line).join(", ") : "none"}`);
+  console.log(`CONFLICT: ${result.conflict}`);
+  return result.exitCode;
+}
+
+module.exports = { decide };
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

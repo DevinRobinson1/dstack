@@ -4,12 +4,13 @@ Four rules the owner set on 8 December 2026, written into Dstack so every lane f
 
 Before dispatching the first reviewer of a lane's first gate round, Gate writes `stages.gate.rules: "2026-12-21"`. A lane whose Gate started without that stamp, whether a round was recorded or is still running, started under the earlier rules and finishes under them (every in-scope finding fixed each round, every merge of main a full round). Every lane stamped `2026-12-21` follows sections 5 to 7.
 
-Two scripts carry the parts that should not depend on anyone remembering them:
+Three scripts carry the parts that should not depend on anyone remembering them:
 
 - `scripts/reviewer-run.sh` runs one reviewer command under a wall-clock deadline, retries once, and records `no-verdict` rather than waiting.
 - `scripts/cap-draft.sh` reads a gate report and decides whether the cap-hit rule lets a DRAFT PR open. With `--apply` it adds the `needs-fix-pass` label to an existing draft PR.
+- `scripts/merge-check.cjs` decides whether merging main needs a merge check or a numbered round. Run it with the lane root as the working directory, by absolute path to the installed skill's `scripts/merge-check.cjs`; it reads git and `.dstack/state.json` there.
 
-Both are bash and need `date +%s`. Run them from the skill directory, or by absolute path to wherever the skill is installed.
+The first two are bash and need `date +%s`. Run those two from the skill directory, or by absolute path to wherever the skill is installed.
 
 ## 1. Review scope: judge only what the diff changes
 
@@ -108,6 +109,43 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
     Label needs-fix-pass could not be applied (<reason>); this PR is a cap-hit draft and needs a fix pass before merge.
 
 **Afterwards.** The draft gets one short fix pass with a 1-round gate. It merges only after that pass gives a clean PASS at the live head, on the owner's explicit say-so, like any other PR.
+
+## 5. Main merges: a merge check, not a round
+
+- When main is merged. Main is not merged in each time it moves. While a PR waits for fixes, main comes in only with the next fix commit, and the round that follows gates it as part of that commit. After the last numbered round passes and the batch (section 6) is settled, main is merged once, as the last step before asking the owner for the merge word.
+- Who may use a merge check. Only a lane whose `stages.gate.state` is `pass` with `stages.gate.head` equal to the lane head being merged. Any other lane merges main as part of a fix commit and a numbered round.
+- Fresh shas only. At each of three points (before running the script, before merging main, and immediately before Ship) run `git fetch origin main` and compare the live PR head (`gh pr view <N> --json headRefOid`) with the lane head. If either moved, start this section again.
+- The script decides: `node scripts/merge-check.cjs --state .dstack/state.json --head <lane head> --main <origin/main sha> [--ui-prefix client/] [--config dstack.config.json]`. It prints, in order:
+  - `LANE_HEAD: <full sha>` and `MAIN: <full sha>` (both resolved, so the decision is bound to them);
+  - `MERGE_CHECK: check`, `MERGE_CHECK: round (<reason>)`, or `MERGE_CHECK: none (main is already in the lane)`;
+  - `SEE_IT: carry`, `SEE_IT: rerun (<reason>)`, or `SEE_IT: recheck (not_applicable before)`;
+  - `SHARED_FILES:` and `CONFLICT:` lines.
+  It exits 0 for check, 1 for round, 2 for a usage error, 3 for none.
+- How it decides. Every step is read from git, never from a first-parent diff of a merge commit:
+  1. The state file must show a gate `pass` at exactly `--head` (compared as full shas). Otherwise `round (no gate PASS at <head>)`.
+  2. `git merge-base --all <head> <main>` must return exactly one base. None or several is `round (merge base)`. If main is already an ancestor of the head, `none`. If the head is already an ancestor of main, `round (main already contains the lane)`.
+  3. Changed paths on each side are `git diff --name-only -z --no-renames <base> <side>`, tree to tree, so a rename lists both its old and new path, and deletions and binary files are listed like any other path.
+  4. A path on both lists is a shared file: `round (shared files: <f>)`.
+  5. `git merge-tree --write-tree <head> <main>` must report no conflict. A conflict, including a file against directory conflict whose paths are not shared, is `round (conflict)`.
+  6. Any git error or unreadable output is `round (git error: <message>)`. Uncertainty routes up.
+  7. The See it line, from `stages.see.state` and the incoming paths:
+     - If See it was `not_applicable`, the line is `SEE_IT: recheck (not_applicable before)`, followed by any incoming UI paths. Nothing ran, so nothing is carried. See it decides applicability again at the merge head by its own rule in stages.md, and the merge check's reviewers are also asked: does main's incoming change make this lane's change visible on any screen? A yes from either makes See it apply. Its flows then come from a plan revision with the owner's yes, or the owner waives the evidence with the existing waiver. A no keeps `not_applicable`, with the recheck named in its reason.
+     - If See it has evidence (a pass, or a fail with filed minors), `SEE_IT: rerun (<reason>)` whenever an incoming path is under the UI prefix (default `client/`), and whenever routing is on, because the router measures the lane and cannot yet be asked about an incoming change. Routing is read from `routing.enabled` in the config file; a missing or unreadable config counts as on.
+     - `SEE_IT: carry` only for a lane with See it evidence, routing off, and no incoming UI path, which is See it's own routing-off test applied to the incoming change.
+     - `rerun` means See it runs the plan's Flows again at the merge head. It does not decide again whether See it applies, because it already applied, so a lane that had See it evidence never loses it to a skip.
+- On `check`, the steps are:
+  1. Merge main in (no conflicts by construction). If origin/main or the lane head no longer equals the shas the script printed, run the script again first.
+  2. Prove in full on the merged head, mutations included. Main can change a dependency, a config or test discovery without touching the lane's files, so earlier mutation results are not carried.
+  3. Re-run the caller list (section 1) for the lane's changed symbols on the merged tree.
+  4. Every gate reviewer gets, pasted into the prompt as section 2 requires: the incoming change (`git diff <last gated head> <merge head>`), the lane's gated change (`git diff <base> <last gated head>`), the plan's Claim, and the new caller list. Each is asked: does main's incoming change break, or get broken by, what this lane changes? On a `recheck`, each is also asked the visibility question in step 7. Findings about the lane's own code that the merge did not affect are out of scope for the check.
+  5. No in-scope major means the merge check passes:
+     - record `retro.cjs --record outcome pr=N head=<merge sha> round=merge majors=0 distinct=0 blocked=false infra=false`;
+     - set `stages.gate.head` to the merge sha, leaving `round`, `majors` and `distinct` describing the last numbered round, so S3 still compares numbered rounds only;
+     - append the entry to `stages.gate.merge_checks` (shape in state.md).
+     A passed merge check is a gate PASS at the merge head for Ship (S6), and is not a round for S3. Its PR comment says "merge check, not a round". Minors it finds are filed as section 6 says for minors after the batch.
+  6. An in-scope major makes it a numbered round: recorded as the next round with `blocked=true`, with `result: "round"` on its merge_checks entry, then the normal BLOCK path.
+- On `round`: merge main with the next fix commit, or on its own if there is none, then Prove and a full numbered round, as today.
+- **The merge word covers one head.** The question to the owner names the PR head sha and the main sha that was checked. If main moves after the yes and before the merge, run the script again. If main has to come in again, the PR head changes, and S6 needs a new merge word naming the new head. A word is never reused for a different head.
 
 ## 6. Minors: one batch after the first PASS
 

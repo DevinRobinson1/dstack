@@ -401,12 +401,31 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/gate-rules.md", "minors are filed as GitHub issues and listed in the PR body under `## Minors filed after the batch` (pr-evidence.md), not fixed;"],
     ["references/gate-rules.md", "Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in every later numbered round, including one a merge of main forces:"],
     ["references/stages.md", "Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again."],
-    ["references/stages.md", "What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it."],
+    ["references/stages.md", "What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or the same carried pass, with the same named source head and merge check; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it."],
     ["references/pr-evidence.md", "## Minors filed after the batch"],
+    ["SKILL.md", "Infra rounds and merge checks do not count as rounds.", true],
+    ["references/stages.md", "Infra rounds and merge checks do not count as rounds.", true],
+    ["SKILL.md", "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check."],
+    ["references/state.md", "A merge of main that `merge-check.cjs` marked `check` sets Prove and Gate to `stale` until Prove and the merge check pass, and sets See it to `stale` only on `SEE_IT: rerun` or `SEE_IT: recheck`."],
+    ["references/gate-rules.md", "Only a lane whose `stages.gate.state` is `pass` with `stages.gate.head` equal to the lane head being merged."],
+    ["references/gate-rules.md", "Prove in full on the merged head, mutations included."],
+    ["references/gate-rules.md", "The merge word covers one head."],
+    ["references/stages.md", "`stages.gate.state = pass` at the current head, or, after a merge check whose `SEE_IT` line said `carry`, a pass carried to the merge head that names its source head in `stages.see.carried_from`, and the plan's Flows section."],
+    ["references/stages.md", "A run after `SEE_IT: rerun` runs the plan's Flows without deciding applicability again; a run after `SEE_IT: recheck` decides applicability again at the merge head, counting a merge-check reviewer's yes to the visibility question as applies."],
+    ["references/stages.md", "after the merge, `node scripts/retro.cjs --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`."],
   ];
-  for (const [file, sentence] of pins) {
-    if (!normalize(read(file)).includes(normalize(sentence)))
+  for (const [file, sentence, canonical] of pins) {
+    const text = canonical
+      ? ((block(read(file), file) || "").split("\n").find((line) => line.startsWith("- **S3 Gate.**")) || "")
+      : read(file);
+    if (!normalize(text).includes(normalize(sentence)))
       problems.push(`${file}: missing required text: ${sentence}`);
+  }
+  const mergeScript = path.join(root, "scripts/merge-check.cjs");
+  if (!fs.existsSync(mergeScript)) problems.push("scripts/merge-check.cjs: missing");
+  else {
+    const r = require("child_process").spawnSync(process.execPath, ["--check", mergeScript], { encoding: "utf8" });
+    if (r.status !== 0) problems.push(`scripts/merge-check.cjs: node --check failed: ${(r.stderr || "").trim()}`);
   }
   for (const script of ["scripts/reviewer-run.sh", "scripts/cap-draft.sh"]) {
     const f = path.join(root, script);

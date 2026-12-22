@@ -488,3 +488,11 @@ Same Codex thread, resumed. Changed gate-rules.md (section 6), stages.md (On BLO
 Codex's report: each of the six pins fails when one word in it changes. Exec R4c failed again inside its sandbox only.
 
 Claude's verdict: diff read in full, matches the plan's section 6 text, in scope, no em dashes. Windows: verify OK, exec 18/18. Full `npm run verify` in WSL: every suite OK, gate-rules 45 passed 0 failed, exit 0 in 69 s. Accepted. The On PASS line's missing full stop carried into Phase C.
+
+### Phase C: main merges get a merge check (section 5, S3, merge-check.cjs)
+
+Same Codex thread, resumed. Changed SKILL.md (S3, the stale sentence's pointer), stages.md (S3, See it Needs, the rerun and recheck sentence, the carried pass in What Ship accepts, Ship's rounds, the On PASS full stop), gate-rules.md (section 5, the scripts list), state.md (the stale exception, `merge_checks`, `carried_from`, the S3 note), pr-evidence.md (gate and see line forms), retro.md (question 5), retro.cjs (merge rows skipped), retro.test.cjs (merge fixture), verify.cjs (Phase C pins, `node --check` on the new script), package.json, README.md (merge check bullet, "four rules ... and three more", the verify sentence). New: merge-check.cjs (166 lines) and merge-check.test.cjs (fixtures a to p in throwaway repositories with no user git configuration).
+
+Codex's report: every guarantee G1 to G13 seen to fail under its mutation, plus each new pin under a one-word change. Clarifications it reports: merge-check runs with the lane root as the working directory, by absolute path to the installed script; a See it state other than pass, fail or not_applicable gives `rerun (no See it evidence: <state>)`, the uncertainty-routes-up reading where the plan is silent.
+
+Claude's verdict: script and fixtures read in full. Every git call is an argument list; every doubt is `round`; carry only with routing explicitly off; fixtures (c), (f), (i), (j) are built so only the intended check catches them. Windows: verify OK (SKILL.md 1680 words), retro 38/38, exec 18/18, merge-check 16/16 on git 2.53. Full `npm run verify` in WSL: every suite OK, merge-check 16/16 on git 2.43, gate-rules 45 passed 0 failed, exit 0 in 72 s. No em dashes. Accepted. Prove runs the mutations again, by Claude.
