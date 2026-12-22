@@ -468,3 +468,15 @@ VERDICT: APPROVED
 ## Result
 
 Converged in 5 rounds on revision 5: Codex correctness APPROVED (rounds 4 and 5), Codex operator APPROVED (round 5), Gemini breadth APPROVED (round 3, on revision 3; revisions 4 and 5 changed only the See it recheck, state values, one stages.md condition and the rules stamp, which both Codex passes reviewed). Next: the owner's yes (S1), then Build.
+
+## Act 3: Build
+
+Owner's yes on revision 5 (7a4cc8b): "ok", 2026-12-22T01:01Z. Built by Codex (`gpt-6.1-sol`, medium effort) in three phases in one session, one commit each. Codex ran with `-s workspace-write`, because auto mode refuses `--yolo`. The first Phase A launch (2026-12-22T01:03Z) hit Codex's usage limit and changed nothing; it was relaunched once the owner said Codex was ready.
+
+### Phase A: the written major (section 1 wording, section 7)
+
+Codex thread 01a29c02-9cf1-7971-9176-70119b7d9567. Changed README.md, gate-rules.md (title, intro with the rules stamp, section 1's two sentences, section 7), stages.md (closing summary), state.md (`stages.gate.rules`), pr-evidence.md (`## Majors recorded as minor`), retro.md (question 3), retro.test.cjs (adjudicated row fixture), verify.cjs (five whole-sentence pins).
+
+Codex's report: each pin fails when one word in it changes (nine single-word mutations), and the adjudication fixture fails when Retro groups by `adjudicated`. Its proof run failed exec fixture R4c inside its sandbox, and its WSL attempt was refused by the sandbox.
+
+Claude's verdict: diff read in full, in scope, no em dashes. Outside the sandbox on Windows: verify OK, route 42/42, triage 17/17, retro 37/37, exec 18/18 (so R4c was a sandbox artifact). Full `npm run verify` in WSL Ubuntu: every suite OK, gate-rules 45 passed 0 failed, exit 0 in 69 s. Accepted. Two README consistency edits ("four rules", the verify sentence) carried into Phase C.

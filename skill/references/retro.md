@@ -30,7 +30,7 @@ For a shop shipping a few pull requests a week, question 2 takes months to answe
 
 1. **Does the tier predict a block?** Group by the tier a change was built at, compare block rates. If `skim` blocks as often as `deep`, the risk index is not measuring risk and the weights are wrong.
 2. **Does the model matter at a fixed tier?** Group by stage, tier and model. If one model's work blocks materially more often than another's at the same tier, its `serves` line is wrong. This is the question that judges every capability claim, including the one that says a cheap model can write but not judge.
-3. **Do the triage labels hold?** Of findings labelled `questioned`, how many survived adjudication against source, against those labelled `major`? Similar rates mean the readings are noise.
+3. **Do the triage labels hold?** Of findings labelled `questioned`, how many survived adjudication against source, against those labelled `major`? Similar rates mean the readings are noise. `label` is always triage's label; the adjudicator's call, when it differs, is in `adjudicated`.
 4. **Are the token shapes right?** Measured tokens per stage against the configured `typical`. Those shapes decide the entire cost ranking, and they were guessed.
 5. **Does risk predict rounds?** The risk index against the number of real gate rounds. Infra rounds are not rounds, per S4, and are excluded here too.
 

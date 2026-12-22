@@ -1,6 +1,8 @@
-# Gate rules: review scope, reviewer reliability, the cap-hit draft, and the reviewer deadline
+# Gate rules: review scope, reviewer reliability, the cap-hit draft, the reviewer deadline, main merges, one minors batch, and the written major
 
-Four rules the owner set on 8 December 2026, written into Dstack so every lane follows them without a per-lane prompt. They apply at Gate, and the cap-hit draft also touches the PR body and Ship.
+Four rules the owner set on 8 December 2026, written into Dstack so every lane follows them without a per-lane prompt. Three more rules the owner set on 21 December 2026, sections 5 to 7. They apply at Gate, and the cap-hit draft also touches the PR body and Ship.
+
+Before dispatching the first reviewer of a lane's first gate round, Gate writes `stages.gate.rules: "2026-12-21"`. A lane whose Gate started without that stamp, whether a round was recorded or is still running, started under the earlier rules and finishes under them (every in-scope finding fixed each round, every merge of main a full round). Every lane stamped `2026-12-21` follows sections 5 to 7.
 
 Two scripts carry the parts that should not depend on anyone remembering them:
 
@@ -13,9 +15,9 @@ Both are bash and need `date +%s`. Run them from the skill directory, or by abso
 
 Every gate reviewer (Codex, Grok, Gemini) is told, in its prompt:
 
-> Judge only what this diff changes. A real bug this change introduces, or leaves unfixed in the thing it set out to fix, is a finding and blocks. A problem that already existed before this change, in nearby code the diff did not cause, is not a blocking finding: list it under "Follow-up tickets (pre-existing, out of scope)".
+> Judge only what this diff changes. A real bug this change introduces, or leaves unfixed in the thing it set out to fix, is an in-scope finding. It blocks if it is a major under section 7. A problem that already existed before this change, in nearby code the diff did not cause, is not a blocking finding: list it under "Follow-up tickets (pre-existing, out of scope)".
 
-**Regressions anywhere are in scope.** Anything the diff breaks is in scope and blocks, even in a file the diff does not touch: another caller of a changed function, a shared type, a route, a background job, a test, or any behavior that worked before the change. The test is causation, not location. Did the change cause it? Then it blocks. Was it already broken? Then it is a follow-up.
+**Regressions anywhere are in scope.** Anything the diff breaks is in scope, even in a file the diff does not touch: another caller of a changed function, a shared type, a route, a background job, a test, or any behavior that worked before the change. The test is causation, not location. Did the change cause it? Then it is in scope, and section 7 decides whether it blocks. Was it already broken? Then it is a follow-up.
 
 **Caller list before the gate.** Before the first gate round, list every caller and consumer of each changed function, type, route, job and exported constant (search the repository, for example with `rg`), with file and line. Save it as `.dstack/gate/callers-<sha>.md` and paste it into every reviewer prompt, asking reviewers to check each entry for breakage. A changed symbol with no callers found is listed with what was searched.
 
@@ -106,3 +108,12 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
     Label needs-fix-pass could not be applied (<reason>); this PR is a cap-hit draft and needs a fix pass before merge.
 
 **Afterwards.** The draft gets one short fix pass with a 1-round gate. It merges only after that pass gives a clean PASS at the live head, on the owner's explicit say-so, like any other PR.
+
+## 7. What counts as a major
+
+> A finding is a major only if, left as it is, something goes wrong for a customer, a visitor or the owner: something does not work, shows wrong information, misleads them, or stops them finishing what they came to do. A finding that breaks a safety guarantee is always a major: private data or files reachable by someone who should not reach them, money charged or moved wrongly, sign-in or access checks weakened, or data lost or corrupted. Every major names what goes wrong and for whom. Wording, spacing or style that misleads no one and blocks nothing is a minor. A gap in a test, a test helper, plan wording, docs or a process script is a minor, unless it leaves a safety guarantee unproven or hides a defect of the first kind; then it is a major, and the finding says which.
+
+- Every gate reviewer's prompt carries it, beside the section 1 scope text, and asks each major to name what goes wrong and for whom.
+- Claude applies the same definition when adjudicating. A reviewer's major that fails it is recorded as a minor: the adjudication row keeps triage's `label` and adds `adjudicated=minor` and `finding=<id>`, so Retro's triage question still measures triage. When unsure, it stays a major.
+- Each one is listed in the PR body under `## Majors recorded as minor` (pr-evidence.md) before the owner is asked for the merge word: finding id, reviewer, the reviewer's words, which part of the definition it fails, and why. The owner can restore any of them with one word.
+- Triage is unchanged: S8 still forbids a triage reading from lowering a severity. This is the adjudicator's call, made in the open.

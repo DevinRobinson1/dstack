@@ -72,6 +72,9 @@ Conditional sections, only when they apply, placed after Rollback and before the
     ## Must-fix before merge
     Required on a cap-hit draft (references/gate-rules.md section 4). One bullet per remaining finding: what it is, file:line, why it is narrow, suggested fix. Followed by: "Opened under the cap-hit rule: the gate hit its review cap (FINAL_GATE BLOCK, STOP_REASON cap-reached), Grok's last verdict was approve, and only narrow Codex findings remain. It needs one fix pass with a 1-round gate, and must not merge until that fix pass passes." The Gate line reads: block, cap-reached, cap-hit draft, <n> must-fix before merge.
 
+    ## Majors recorded as minor
+    Required whenever the adjudicator recorded a reviewer's major as a minor, one bullet each as references/gate-rules.md section 7 says.
+
     ## Follow-up tickets (pre-existing, out of scope)
     Problems that already existed before this change, one bullet each with file:line. They cost no fix round and do not count toward the cap-hit decision.
 

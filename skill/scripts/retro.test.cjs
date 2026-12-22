@@ -109,6 +109,13 @@ const CASES = [
     const f = find(res, /At build tier "deep"/);
     return [f.enough === true, f.finding === true, /cheap 80%/.test(f.why), /frontier 10%/.test(f.why)];
   }],
+  ["an adjudicated row is grouped by triage's label", () => {
+    const res = r.fit([
+      { t: "adjudication", pr: 1, label: "major", adjudicated: "minor", confirmed: false, finding: "wording" },
+    ], CONFIG);
+    const f = find(res, /findings triage labelled major/);
+    return [f.n === 1, f.groups.length === 1, f.groups[0].key === "major", f.groups[0].n === 1];
+  }],
   ["an infra round is not a round, so it never counts as a block", () => {
     const rs = [
       { t: "decision", pr: 1, head: "h1", stage: "build", tier: "deep", model: "m" },
