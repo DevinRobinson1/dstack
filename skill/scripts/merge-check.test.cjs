@@ -9,7 +9,7 @@ const { decide, configPaths } = require("./merge-check.cjs");
 const script = path.join(__dirname, "merge-check.cjs");
 
 function fixture(run) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dstack-merge-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dstack-merge-")));
   try {
     const empty = path.join(dir, "empty-config");
     fs.writeFileSync(empty, "");
@@ -80,6 +80,15 @@ function disjoint(f, incoming = "main.txt") {
 }
 
 function lines(r) { return r.stdout.trim().split(/\r?\n/); }
+// The message a call throws, or null when it returns.
+function thrown(fn) { try { fn(); return null; } catch (e) { return e instanceof Error ? e.message : String(e); } }
+// A folder link: a junction on Windows, which needs no symlink rights.
+function linkDir(target, link) { fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir"); }
+// A file link, or null where Windows has no symlink rights.
+function linkFile(target, link, name) {
+  try { fs.symlinkSync(target, link); return true; }
+  catch (e) { if (process.platform !== "win32" || e.code !== "EPERM") throw e; console.log(`  note: ${name} not checked: EPERM on Windows`); return false; }
+}
 
 const CASES = [
   ["(a) disjoint changes get a merge check and carry See it", () => fixture((f) => {
@@ -172,9 +181,9 @@ const CASES = [
   ["(k) main already in the lane is none, exit 3", () => fixture((f) => {
     f.git("checkout", "lane"); f.write("lane.txt", "lane\n"); const opts = f.options(f.commit("lane"), f.base);
     const r = decide(f.runner, opts), cli = f.cli(opts);
-    return [r.mergeCheck === "none", r.exitCode === 3, cli.status === 3,
+    return [r.mergeCheck === "none", r.exitCode === 3, cli.status === 3, r.seeIt === "not checked",
       JSON.stringify(lines(cli)) === JSON.stringify([`LANE_HEAD: ${opts.head}`, `MAIN: ${opts.main}`, "MERGE_CHECK: none (main is already in the lane)",
-        "SEE_IT: rerun (incoming paths unknown)", "SHARED_FILES: not checked", "CONFLICT: not checked"])];
+        "SEE_IT: not checked (main is already in the lane)", "SHARED_FILES: not checked", "CONFLICT: not checked"])];
   })],
   ["(l) only a verified gate PASS at this head may use a check", () => fixture((f) => {
     const opts = disjoint(f);
@@ -245,7 +254,7 @@ const CASES = [
     const forms = ["./dstack.config.json", ".\\dstack.config.json", "././dstack.config.json", "sub/../dstack.config.json",
       path.join(f.repo, "dstack.config.json")].map((form) => f.cli(opts, ["--config", form]));
     const fromSub = f.cli(opts, ["--config", "../dstack.config.json"], path.join(f.repo, "sub"));
-    // A symlink to the config is the config. Windows without symlink rights cannot make one.
+    // A link to the config places nothing, which also reruns. Windows without symlink rights cannot make one.
     let link = null;
     try { fs.symlinkSync("dstack.config.json", path.join(f.repo, "cfg-link.json")); link = f.cli(opts, ["--config", "cfg-link.json"]); }
     catch (e) { if (process.platform !== "win32" || e.code !== "EPERM") throw e; console.log("  note: (r) symlink form not checked: EPERM on Windows"); }
@@ -253,7 +262,7 @@ const CASES = [
     const absent = f.options(opts.head, opts.main, { config: null }), added = f.cli(absent);
     return [r.mergeCheck === "check", r.seeIt === "rerun", r.seeReason === "routing config changed on main",
       cli.status === 0, lines(cli)[3] === want, forms.every((c) => c.status === 0 && lines(c)[3] === want),
-      fromSub.status === 0, lines(fromSub)[3] === want, link === null || lines(link)[3] === want, lines(added)[3] === want];
+      fromSub.status === 0, lines(fromSub)[3] === want, link === null || lines(link)[3] === "SEE_IT: rerun (config path not placed in the lane)", lines(added)[3] === want];
   })],
   ["(s) carry requires See it evidence at this head and every failed flow filed", () => fixture((f) => {
     const opts = disjoint(f);
@@ -300,24 +309,73 @@ const CASES = [
     fs.writeFileSync(outsideFile, JSON.stringify({ routing: { enabled: false } }));
     const outside = f.cli(opts, ["--config", outsideFile]);
     const placed = configPaths("dstack.config.json", f.repo, f.runner);
-    const unplacedBy = [
-      () => ({ status: 128, stdout: `${f.repo}\n`, stderr: "fatal" }), // failed, though it printed a path
-      () => ({ status: 0, stdout: "\n", stderr: "" }),
-      () => { throw new Error("spawn failed"); },
-      () => ({ status: 0, stdout: null, stderr: "" }),
-    ].map((runner) => configPaths("dstack.config.json", f.repo, runner));
+    const unreadable = "git did not return a status and text output", noTop = "unreadable lane top";
+    const throwsBy = [
+      [() => ({ status: 128, stdout: `${f.repo}\n`, stderr: "fatal: refused" }), "fatal: refused"], // failed, though it printed a path
+      [() => ({ status: 0, stdout: "\n", stderr: "" }), noTop],
+      [() => ({ status: 0, stdout: `${f.repo}\n${f.repo}\n`, stderr: "" }), noTop],
+      [() => { throw new Error("spawn failed"); }, "spawn failed"],
+      [() => ({ status: 0, stdout: null, stderr: "" }), unreadable],
+      [() => null, unreadable],
+    ].map(([runner, want]) => thrown(() => configPaths("dstack.config.json", f.repo, runner)) === want);
     // An empty answer is not the current folder: asked from the folder that holds the
-    // file, as the command line does, it still places nothing.
-    const emptyTop = configPaths("dstack.config.json", process.cwd(), () => ({ status: 0, stdout: "\n", stderr: "" }));
+    // file, as the command line does, it still throws.
+    const emptyTop = thrown(() => configPaths("dstack.config.json", process.cwd(), () => ({ status: 0, stdout: "\n", stderr: "" }))) === noTop;
     const notFiles = [".", ".."].map((p) => configPaths(p, f.repo, f.runner));
-    // On Windows a path on another drive has no relative path from the lane.
+    // On Windows a path on a drive that is not there places nothing.
     const otherDrive = process.platform === "win32" ? configPaths("Z:/elsewhere/dstack.config.json", f.repo, f.runner) : [];
-    const changed = "routing config changed on main", unplaced = "config path not inside the lane";
+    const changed = "routing config changed on main", unplaced = "config path not placed in the lane";
     return [under.mergeCheck === "check", under.seeIt === "rerun", under.seeReason === changed, caseOnly.seeReason === changed,
       sibling.seeIt === "carry", none.seeReason === unplaced, missing.seeReason === unplaced,
       outside.status === 0, lines(outside)[3] === `SEE_IT: rerun (${unplaced})`,
       JSON.stringify(placed) === JSON.stringify(["dstack.config.json"]),
-      ...unplacedBy.map((p) => Array.isArray(p) && p.length === 0), emptyTop.length === 0, ...notFiles.map((p) => p.length === 0), otherDrive.length === 0];
+      ...throwsBy, emptyTop, ...notFiles.map((p) => p.length === 0), otherDrive.length === 0];
+  })],
+  ["(u) a git error placing the config is a round, not a check", () => fixture((f) => {
+    const opts = disjoint(f);
+    const given = decide(f.runner, Object.assign({}, opts, { configPaths: new Error("fatal: placed nothing") }));
+    // Inside the .git folder git answers every other question but refuses the lane top.
+    const inGit = f.cli(opts, [], path.join(f.repo, ".git"));
+    return [given.mergeCheck === "round", given.mergeReason === "git error: fatal: placed nothing", given.exitCode === 1,
+      given.laneHead === opts.head, given.main === opts.main,
+      inGit.status === 1, /^MERGE_CHECK: round \(git error: .+\)$/.test(lines(inGit)[2]), lines(inGit).length === 6];
+  })],
+  ["(v) a link on the config path reruns See it even when main changes nothing", () => fixture((f) => {
+    const opts = disjoint(f);
+    const notPlaced = "SEE_IT: rerun (config path not placed in the lane)";
+    const off = JSON.stringify({ routing: { enabled: false } });
+    f.write("real/dstack.config.json", off);
+    f.write("sub/dstack.config.json", off);
+    fs.mkdirSync(path.join(f.repo, "sub", "deeper"));
+    linkDir(path.join(f.repo, "real"), path.join(f.repo, "linkdir"));
+    linkDir(path.join(f.repo, "sub", "deeper"), path.join(f.repo, "ldir"));
+    const plain = f.cli(opts), inFolder = f.cli(opts, ["--config", "real/dstack.config.json"]);
+    const folder = f.cli(opts, ["--config", "linkdir/dstack.config.json"]);
+    // `ldir/..` is sub on Linux, which follows the link first; Windows drops `ldir/..` before
+    // following anything, so there it reads and places the lane's own config.
+    const up = f.cli(opts, ["--config", "ldir/../dstack.config.json"]);
+    const upWant = process.platform === "win32" ? "SEE_IT: carry" : notPlaced;
+    let fileLinks = true;
+    if (linkFile("dstack.config.json", path.join(f.repo, "cfg-link.json"), "(v) file link")) {
+      fs.symlinkSync("cfg-b.json", path.join(f.repo, "cfg-a.json"));
+      fs.symlinkSync("dstack.config.json", path.join(f.repo, "cfg-b.json"));
+      const direct = f.cli(opts, ["--config", "cfg-link.json"]), chain = f.cli(opts, ["--config", "cfg-a.json"]);
+      fileLinks = lines(direct)[3] === notPlaced && lines(chain)[3] === notPlaced && direct.status === 0 && chain.status === 0
+        && configPaths("cfg-a.json", f.repo, f.runner).length === 0;
+    }
+    // A missing config is placed by its folder only when that folder is reached without a link.
+    const missingReal = configPaths("real/added.json", f.repo, f.runner), missingLinked = configPaths("linkdir/added.json", f.repo, f.runner);
+    // Windows matches names without regard to case and places the file by its real name;
+    // Linux treats another case as another (here missing) file.
+    const otherCase = configPaths("DSTACK.CONFIG.JSON", f.repo, f.runner);
+    const caseWant = process.platform === "win32" ? ["dstack.config.json"] : ["DSTACK.CONFIG.JSON"];
+    // The lane top git prints may itself be reached through a link: it is resolved before the comparison.
+    linkDir(f.repo, path.join(f.dir, "alias"));
+    const viaAlias = configPaths("dstack.config.json", f.repo, () => ({ status: 0, stdout: `${path.join(f.dir, "alias")}\n`, stderr: "" }));
+    return [lines(plain)[3] === "SEE_IT: carry", lines(inFolder)[3] === "SEE_IT: carry", lines(folder)[3] === notPlaced,
+      folder.status === 0, lines(up)[3] === upWant, fileLinks,
+      JSON.stringify(missingReal) === JSON.stringify(["real/added.json"]), missingLinked.length === 0,
+      JSON.stringify(otherCase) === JSON.stringify(caseWant), JSON.stringify(viaAlias) === JSON.stringify(["dstack.config.json"])];
   })],
 ];
 

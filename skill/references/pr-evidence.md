@@ -67,7 +67,7 @@ The owner reads this and never the diff. Every section is present and non-empty,
     ## Rollback
     <from the plan: how to undo this, and for a migration whether it reverses and what data it touches>
 
-A merge-check clause is added only after merge-check.cjs and the merge check have run.
+A merge-check clause is added only after merge-check.cjs has run: "merge check pass" or "turned into round" after the merge check itself has run, and "merge check not needed, main already in the lane" when the script printed `MERGE_CHECK: none`, where no merge check runs.
 
 Conditional sections, only when they apply, placed after Rollback and before the ticket marker:
 

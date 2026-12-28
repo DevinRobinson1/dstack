@@ -120,7 +120,7 @@ What Ship accepts from See it, exhaustively: `pass` at the current head with `fl
 **Owner reads:** the merge list page, one row per PR: claim, proof line, verdict, ticket outcome, email outcome, deploy state.
 **Stop:** S5, S6.
 
-**Retro:** after the merge, `node "<skill>/scripts/retro.cjs" --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`, run from the lane root. This is the row question 5 pairs against the risk index.
+**Retro:** after the merge, `node "<skill>/scripts/retro.cjs" --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`, run from the lane root, with `<skill>` the installed skill's directory as gate-rules.md section 5 writes it (`$HOME`, not `~`). This is the row question 5 pairs against the risk index.
 
 How, and what each step proves:
 1. `gh pr view N --json baseRefName` says `main`. Proves the base, nothing else.

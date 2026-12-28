@@ -31,26 +31,35 @@ function covers(gitPath, configPath) {
   return a === b || b.startsWith(`${a}/`);
 }
 
-// The config file's repository paths, as written and with links resolved,
-// or [] when it cannot be placed inside the lane. Uncertainty routes up.
+// The config file's repository path, or [] when it cannot be placed in the lane.
+// It is placed only when the system reaches it by the path as written: a link
+// anywhere on that path (to the file, in a chain, or a folder, or `..` after a
+// link) places nothing, because main could repoint a link without touching the
+// file. A failed or unreadable git answer throws; the command line makes it a
+// round, as it does every other git error.
 function configPaths(file, cwd, gitRunner) {
-  let top;
-  try {
-    const r = gitRunner(["rev-parse", "--show-toplevel"]);
-    if (r.status !== 0) return []; // a failed call is not trusted for what it printed
-    top = r.stdout.replace(/\r?\n$/, "");
-  } catch { return []; } // no result, or no text, places nothing
-  if (!top) return [];
-  const abs = path.resolve(cwd, file);
-  let real = null;
-  try { real = fs.realpathSync(abs); } catch { /* a missing file keeps its path as written */ }
-  const out = new Set();
-  for (const f of [abs, real].filter(Boolean)) {
-    const rel = path.relative(top, f);
-    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
-    out.add(rel.split(path.sep).join("/"));
+  const r = gitRunner(["rev-parse", "--show-toplevel"]);
+  if (!r || !Number.isInteger(r.status) || typeof r.stdout !== "string")
+    throw new Error("git did not return a status and text output");
+  if (r.status !== 0) throw new Error((r.stderr || "").trim().split(/\r?\n/)[0] || "cannot find the lane top");
+  const printed = r.stdout.replace(/\r?\n$/, "");
+  if (!printed || /[\r\n]/.test(printed)) throw new Error("unreadable lane top");
+  const top = fs.realpathSync.native(printed);
+  const written = path.resolve(cwd, file);
+  // Joined as the system opens it, so `link/..` follows the link where the system does.
+  const opened = path.isAbsolute(file) ? file : `${cwd}/${file}`;
+  let real;
+  try { real = fs.realpathSync.native(opened); }
+  catch (e) {
+    if (e.code !== "ENOENT") return [];
+    // A config main adds is placed by its folder, which must be reached without a link too.
+    try { real = path.join(fs.realpathSync.native(path.dirname(opened)), path.basename(opened)); } catch { return []; }
   }
-  return [...out];
+  const same = process.platform === "win32" ? real.toLowerCase() === written.toLowerCase() : real === written;
+  if (!same) return [];
+  const rel = path.relative(top, real);
+  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return [];
+  return [rel.split(path.sep).join("/")];
 }
 
 function decide(gitRunner, opts) {
@@ -83,7 +92,7 @@ function decide(gitRunner, opts) {
       result.seeReason = "incoming paths unknown";
     } else if (!Array.isArray(opts.configPaths) || !opts.configPaths.length) {
       result.seeIt = "rerun";
-      result.seeReason = "config path not inside the lane";
+      result.seeReason = "config path not placed in the lane";
     } else if (incoming.some((p) => opts.configPaths.some((c) => covers(p, c)))) {
       result.seeIt = "rerun";
       result.seeReason = "routing config changed on main";
@@ -136,6 +145,8 @@ function decide(gitRunner, opts) {
     result.laneHead = resolve(opts.head);
     see();
     result.main = resolve(opts.main);
+    // Placing the config asked git for the lane top: a failure there is a round too.
+    if (opts.configPaths instanceof Error) throw opts.configPaths;
     const gate = state && state.stages && state.stages.gate;
     if (!gate || gate.state !== "pass" || typeof gate.head !== "string" || !SHA.test(gate.head) || gate.head !== result.laneHead)
       return round(`no gate PASS at ${result.laneHead.slice(0, 7)}`);
@@ -149,6 +160,10 @@ function decide(gitRunner, opts) {
     if (ancestor(result.main, result.laneHead)) {
       result.mergeCheck = "none";
       result.mergeReason = "main is already in the lane";
+      // Nothing merges, so there is no merge for See it to answer: Ship reads its evidence as usual.
+      result.seeIt = "not checked";
+      result.seeReason = "main is already in the lane";
+      result.uiPaths = [];
       result.exitCode = 3;
       return result;
     }
@@ -204,11 +219,14 @@ function main(argv) {
   // The file read and the paths compared are the same file: backslashes are
   // separators on every system, then git places it in the lane.
   const configFile = (args["--config"] || "dstack.config.json").replace(/\\/g, "/");
+  let placed;
+  try { placed = configPaths(configFile, process.cwd(), runner); }
+  catch (e) { placed = e instanceof Error ? e : new Error(String(e)); } // the decision makes it a round
   const result = decide(runner, {
     state: rawState === "unreadable" ? null : rawState,
     head: args["--head"], main: args["--main"], uiPrefix: args["--ui-prefix"] || "client/",
     config: readJSON(configFile, null),
-    configPaths: configPaths(configFile, process.cwd(), runner),
+    configPaths: placed,
   });
   // Keep the report at six lines even when git paths or errors contain newlines.
   const line = (s) => String(s).replace(/\r/g, "\\r").replace(/\n/g, "\\n");
