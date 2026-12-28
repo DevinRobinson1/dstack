@@ -251,9 +251,14 @@ const CASES = [
     const want = "SEE_IT: rerun (routing config changed on main)";
     const r = decide(f.runner, opts), cli = f.cli(opts);
     fs.mkdirSync(path.join(f.repo, "sub"));
-    const forms = ["./dstack.config.json", ".\\dstack.config.json", "././dstack.config.json", "sub/../dstack.config.json",
+    const forms = ["./dstack.config.json", ".\\dstack.config.json", "././dstack.config.json",
       path.join(f.repo, "dstack.config.json")].map((form) => f.cli(opts, ["--config", form]));
+    // A `..` part places nothing (fixture v), so these rerun for that reason instead.
+    const notPlaced = "SEE_IT: rerun (config path not placed in the lane)";
+    const dotdot = f.cli(opts, ["--config", "sub/../dstack.config.json"]);
     const fromSub = f.cli(opts, ["--config", "../dstack.config.json"], path.join(f.repo, "sub"));
+    // From a subfolder, a path with no `..` is placed from that folder.
+    const subRel = configPaths("inner.json", path.join(f.repo, "sub"), f.runner);
     // A link to the config places nothing, which also reruns. Windows without symlink rights cannot make one.
     let link = null;
     try { fs.symlinkSync("dstack.config.json", path.join(f.repo, "cfg-link.json")); link = f.cli(opts, ["--config", "cfg-link.json"]); }
@@ -262,7 +267,7 @@ const CASES = [
     const absent = f.options(opts.head, opts.main, { config: null }), added = f.cli(absent);
     return [r.mergeCheck === "check", r.seeIt === "rerun", r.seeReason === "routing config changed on main",
       cli.status === 0, lines(cli)[3] === want, forms.every((c) => c.status === 0 && lines(c)[3] === want),
-      fromSub.status === 0, lines(fromSub)[3] === want, link === null || lines(link)[3] === "SEE_IT: rerun (config path not placed in the lane)", lines(added)[3] === want];
+      dotdot.status === 0 && lines(dotdot)[3] === notPlaced, fromSub.status === 0 && lines(fromSub)[3] === notPlaced, JSON.stringify(subRel) === JSON.stringify(["sub/inner.json"]), link === null || lines(link)[3] === "SEE_IT: rerun (config path not placed in the lane)", lines(added)[3] === want];
   })],
   ["(s) carry requires See it evidence at this head and every failed flow filed", () => fixture((f) => {
     const opts = disjoint(f);
@@ -349,12 +354,17 @@ const CASES = [
     fs.mkdirSync(path.join(f.repo, "sub", "deeper"));
     linkDir(path.join(f.repo, "real"), path.join(f.repo, "linkdir"));
     linkDir(path.join(f.repo, "sub", "deeper"), path.join(f.repo, "ldir"));
+    linkDir(path.join(f.repo, "sub"), path.join(f.repo, "same"));
     const plain = f.cli(opts), inFolder = f.cli(opts, ["--config", "real/dstack.config.json"]);
     const folder = f.cli(opts, ["--config", "linkdir/dstack.config.json"]);
-    // `ldir/..` is sub on Linux, which follows the link first; Windows drops `ldir/..` before
-    // following anything, so there it reads and places the lane's own config.
+    // A `..` part places nothing on every system: `same/..` lands on the lane's own config
+    // on Linux (the same place the written path names), and `ldir/..` on sub; a plain
+    // `sub/..` with no link is refused the same way.
     const up = f.cli(opts, ["--config", "ldir/../dstack.config.json"]);
-    const upWant = process.platform === "win32" ? "SEE_IT: carry" : notPlaced;
+    const sameUp = f.cli(opts, ["--config", "same/../dstack.config.json"]);
+    const plainUp = configPaths("sub/../dstack.config.json", f.repo, f.runner);
+    const absUp = configPaths(`${f.repo}/same/../dstack.config.json`, f.repo, f.runner); // not path.join, which drops the `..`
+    const backUp = configPaths("sub\\..\\dstack.config.json", f.repo, f.runner);
     let fileLinks = true;
     if (linkFile("dstack.config.json", path.join(f.repo, "cfg-link.json"), "(v) file link")) {
       fs.symlinkSync("cfg-b.json", path.join(f.repo, "cfg-a.json"));
@@ -373,9 +383,40 @@ const CASES = [
     linkDir(f.repo, path.join(f.dir, "alias"));
     const viaAlias = configPaths("dstack.config.json", f.repo, () => ({ status: 0, stdout: `${path.join(f.dir, "alias")}\n`, stderr: "" }));
     return [lines(plain)[3] === "SEE_IT: carry", lines(inFolder)[3] === "SEE_IT: carry", lines(folder)[3] === notPlaced,
-      folder.status === 0, lines(up)[3] === upWant, fileLinks,
+      folder.status === 0, lines(up)[3] === notPlaced, lines(sameUp)[3] === notPlaced, sameUp.status === 0,
+      plainUp.length === 0, absUp.length === 0, backUp.length === 0, fileLinks,
       JSON.stringify(missingReal) === JSON.stringify(["real/added.json"]), missingLinked.length === 0,
       JSON.stringify(otherCase) === JSON.stringify(caseWant), JSON.stringify(viaAlias) === JSON.stringify(["dstack.config.json"])];
+  })],
+  ["(w) a UI folder that changes as one path, or under another case, reruns See it", () => fixture((f) => {
+    // Main alone adds a gitlink at the path given, so nothing is shared with the lane.
+    function gitlinkOnMain(at) {
+      f.git("checkout", "lane");
+      f.write("lane.txt", "lane\n");
+      const head = f.commit("lane");
+      f.git("checkout", "main");
+      f.git("update-index", "--add", "--cacheinfo", `160000,${f.base},${at}`);
+      f.git("commit", "-m", `gitlink ${at}`);
+      return f.options(head, f.git("rev-parse", "HEAD"));
+    }
+    const opts = gitlinkOnMain("client");
+    const r = decide(f.runner, opts), cli = f.cli(opts);
+    const slash = decide(f.runner, Object.assign({}, opts, { uiPrefix: "client" }));
+    const above = decide(f.runner, Object.assign({}, opts, { uiPrefix: "client/web/" }));
+    const other = decide(f.runner, Object.assign({}, opts, { uiPrefix: "views/" }));
+    // A prefix that names no folder cannot rule a path out, so every incoming path counts.
+    const none = decide(f.runner, Object.assign({}, opts, { uiPrefix: "/" }));
+    return [r.mergeCheck === "check", r.seeIt === "rerun", r.seeReason === "client", lines(cli)[3] === "SEE_IT: rerun (client)",
+      slash.seeReason === "client", above.seeIt === "rerun", above.seeReason === "client", other.seeIt === "carry",
+      none.seeIt === "rerun", none.seeReason === "client"];
+  })],
+  ["(x) the UI test ignores case and keeps the folder boundary", () => fixture((f) => {
+    const upper = disjoint(f, "Client/app.js"), r = decide(f.runner, upper);
+    return [r.seeIt === "rerun", r.seeReason === "Client/app.js"];
+  })],
+  ["(y) a folder whose name only starts with the UI folder's name is not a UI path", () => fixture((f) => {
+    const near = disjoint(f, "clientele/app.js"), r = decide(f.runner, near);
+    return [r.mergeCheck === "check", r.seeIt === "carry", r.uiPaths.length === 0];
   })],
 ];
 

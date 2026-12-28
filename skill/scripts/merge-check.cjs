@@ -24,7 +24,7 @@ function failFiled(see) {
   return new Set(filed).size === filed.length && filed.every((n) => failedSet.has(n));
 }
 
-// A git path covers the config when it is that file or a folder above it
+// A git path covers a path when it is that path or a folder above it
 // (a symlink or a submodule), compared without regard to case.
 function covers(gitPath, configPath) {
   const a = gitPath.toLowerCase(), b = configPath.toLowerCase();
@@ -33,10 +33,12 @@ function covers(gitPath, configPath) {
 
 // The config file's repository path, or [] when it cannot be placed in the lane.
 // It is placed only when the system reaches it by the path as written: a link
-// anywhere on that path (to the file, in a chain, or a folder, or `..` after a
-// link) places nothing, because main could repoint a link without touching the
-// file. A failed or unreadable git answer throws; the command line makes it a
-// round, as it does every other git error.
+// anywhere on that path (to the file, in a chain, or a folder) places nothing,
+// because main could repoint a link without touching the file. A path with a
+// `..` part places nothing either: `link/..` can land where the written path
+// names, so equal paths would not prove that no link was followed. A failed or
+// unreadable git answer throws; the command line makes it a round, as it does
+// every other git error.
 function configPaths(file, cwd, gitRunner) {
   const r = gitRunner(["rev-parse", "--show-toplevel"]);
   if (!r || !Number.isInteger(r.status) || typeof r.stdout !== "string")
@@ -45,8 +47,8 @@ function configPaths(file, cwd, gitRunner) {
   const printed = r.stdout.replace(/\r?\n$/, "");
   if (!printed || /[\r\n]/.test(printed)) throw new Error("unreadable lane top");
   const top = fs.realpathSync.native(printed);
+  if (file.split(/[\\/]+/).includes("..")) return [];
   const written = path.resolve(cwd, file);
-  // Joined as the system opens it, so `link/..` follows the link where the system does.
   const opened = path.isAbsolute(file) ? file : `${cwd}/${file}`;
   let real;
   try { real = fs.realpathSync.native(opened); }
@@ -74,7 +76,10 @@ function decide(gitRunner, opts) {
   };
 
   function see() {
-    result.uiPaths = incoming === null ? [] : incoming.filter((p) => p.startsWith(opts.uiPrefix || "client/"));
+    // A UI path is the UI folder itself (a submodule changes as that one path),
+    // a path inside it, or a folder above it, without regard to case.
+    const ui = (opts.uiPrefix || "client/").replace(/\\/g, "/").replace(/\/+$/, "");
+    result.uiPaths = incoming === null ? [] : incoming.filter((p) => !ui || covers(p, ui) || covers(ui, p));
     if (seeState === "not_applicable") {
       result.seeIt = "recheck";
       result.seeReason = "not_applicable before";
