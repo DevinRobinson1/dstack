@@ -4,9 +4,54 @@
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 const { spawnSync } = require("child_process");
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// A See it fail is evidence only when every failed flow is filed exactly
+// once: the filed names are distinct, each is a failed flow, and the counts
+// match, so no flow can be filed twice in place of another.
+function failFiled(see) {
+  const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  if (!(see.failed >= 1)) return false; // the list lengths below pin it to a whole number
+  if (!Array.isArray(see.failed_flows) || see.failed_flows.length !== see.failed) return false;
+  if (!Array.isArray(see.filed_minors) || see.filed_minors.length !== see.failed) return false;
+  const failed = see.failed_flows.map(text);
+  const filed = see.filed_minors.map((e) => (e && text(e.issue) ? text(e.flow) : null));
+  if (filed.includes(null)) return false;
+  const failedSet = new Set(failed);
+  return new Set(filed).size === filed.length && filed.every((n) => failedSet.has(n));
+}
+
+// A git path covers the config when it is that file or a folder above it
+// (a symlink or a submodule), compared without regard to case.
+function covers(gitPath, configPath) {
+  const a = gitPath.toLowerCase(), b = configPath.toLowerCase();
+  return a === b || b.startsWith(`${a}/`);
+}
+
+// The config file's repository paths, as written and with links resolved,
+// or [] when it cannot be placed inside the lane. Uncertainty routes up.
+function configPaths(file, cwd, gitRunner) {
+  let top;
+  try {
+    const r = gitRunner(["rev-parse", "--show-toplevel"]);
+    if (r.status !== 0) return []; // a failed call is not trusted for what it printed
+    top = r.stdout.replace(/\r?\n$/, "");
+  } catch { return []; } // no result, or no text, places nothing
+  if (!top) return [];
+  const abs = path.resolve(cwd, file);
+  let real = null;
+  try { real = fs.realpathSync(abs); } catch { /* a missing file keeps its path as written */ }
+  const out = new Set();
+  for (const f of [abs, real].filter(Boolean)) {
+    const rel = path.relative(top, f);
+    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
+    out.add(rel.split(path.sep).join("/"));
+  }
+  return [...out];
+}
 
 function decide(gitRunner, opts) {
   const state = opts.state;
@@ -30,16 +75,16 @@ function decide(gitRunner, opts) {
     } else if (typeof seeEntry.head !== "string" || !SHA.test(seeEntry.head) || seeEntry.head !== result.laneHead) {
       result.seeIt = "rerun";
       result.seeReason = `no See it evidence: ${seeState} at another head`;
-    } else if (seeState === "fail" && (!Array.isArray(seeEntry.filed_minors) || !seeEntry.filed_minors.length ||
-      !Number.isInteger(seeEntry.failed) || seeEntry.failed !== seeEntry.filed_minors.length ||
-      !seeEntry.filed_minors.every((entry) => entry && typeof entry.flow === "string" && entry.flow.trim() &&
-        typeof entry.issue === "string" && entry.issue.trim()))) {
+    } else if (seeState === "fail" && !failFiled(seeEntry)) {
       result.seeIt = "rerun";
       result.seeReason = "no See it evidence: fail without every failed flow filed";
     } else if (incoming === null) {
       result.seeIt = "rerun";
       result.seeReason = "incoming paths unknown";
-    } else if (incoming.includes(opts.configPath || "dstack.config.json")) {
+    } else if (!Array.isArray(opts.configPaths) || !opts.configPaths.length) {
+      result.seeIt = "rerun";
+      result.seeReason = "config path not inside the lane";
+    } else if (incoming.some((p) => opts.configPaths.some((c) => covers(p, c)))) {
       result.seeIt = "rerun";
       result.seeReason = "routing config changed on main";
     } else if (result.uiPaths.length) {
@@ -153,13 +198,17 @@ function main(argv) {
     return 2;
   }
   const rawState = readJSON(args["--state"], null);
-  const result = decide((gitArgs) => spawnSync("git", gitArgs, {
+  const runner = (gitArgs) => spawnSync("git", gitArgs, {
     cwd: process.cwd(), encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
-  }), {
+  });
+  // The file read and the paths compared are the same file: backslashes are
+  // separators on every system, then git places it in the lane.
+  const configFile = (args["--config"] || "dstack.config.json").replace(/\\/g, "/");
+  const result = decide(runner, {
     state: rawState === "unreadable" ? null : rawState,
     head: args["--head"], main: args["--main"], uiPrefix: args["--ui-prefix"] || "client/",
-    config: readJSON(args["--config"] || "dstack.config.json", null),
-    configPath: (args["--config"] || "dstack.config.json").replace(/\\/g, "/").replace(/^\.\//, ""),
+    config: readJSON(configFile, null),
+    configPaths: configPaths(configFile, process.cwd(), runner),
   });
   // Keep the report at six lines even when git paths or errors contain newlines.
   const line = (s) => String(s).replace(/\r/g, "\\r").replace(/\n/g, "\\n");
@@ -172,5 +221,5 @@ function main(argv) {
   return result.exitCode;
 }
 
-module.exports = { decide };
+module.exports = { decide, configPaths };
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

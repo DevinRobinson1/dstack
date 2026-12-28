@@ -15,7 +15,7 @@ Read this when you are writing the file. Routing a stage does not need the field
         "build":   { "state": "done", "at": "<iso>", "by": "codex", "fix_rounds": 1, "tier": "standard", "model": "<id>" },
         "prove":   { "state": "done", "at": "<iso>", "head": "<full sha>", "guarantees": 6, "seen_to_fail": 6, "tool": "scripts/ci/mutate.cjs" },
         "gate":    { "rules": "2026-12-21", "state": "pass", "at": "<iso>", "head": "<full sha>", "round": 2, "majors": 0, "distinct": 2, "unread": 0, "runner": "review-loop3.sh", "concurrency": 1, "tier": "max", "model": "<id>", "merge_checks": [{ "lane_head": "<full sha gated before the merge>", "main": "<full origin/main sha merged>", "merge_head": "<full sha after the merge>", "at": "<iso>", "see_it": "carry", "result": "pass" }], "batch": { "state": "gated", "after_round": 1, "minors": ["<finding id>"], "see_it_defects": ["<id>"], "commit": "<full sha>", "round": 2, "owner_yes": [] } },
-        "see":     { "state": "pass", "head": "<full sha after the merge>", "flows": 1, "passed": 1, "failed": 0, "carried_from": { "head": "<full sha See it ran on>", "merge_check": "<merge_head of that entry>" }, "filed_minors": [] },
+        "see":     { "state": "pass", "head": "<full sha after the merge>", "flows": 1, "passed": 1, "failed": 0, "failed_flows": [], "carried_from": { "head": "<full sha See it ran on>", "merge_check": "<merge_head of that entry>" }, "filed_minors": [] },
         "ship":    { "state": "pending" },
         "watch":   { "state": "not_built", "note": "deploy is unwatched; treat as unknown" },
         "retro":   { "state": "not_built", "note": "counted by hand from review-loop.log" }
@@ -38,7 +38,8 @@ Read this when you are writing the file. Routing a stage does not need the field
 - `stages.see.carried_from`: written by See it when it carries a pass: `{ "head": "<full sha See it ran on>", "merge_check": "<merge_head of that entry>" }`. Written only on `SEE_IT: carry`, never on `rerun` or `recheck`, so a pass that never ran is never recorded as carried.
 - S3 reads `stages.gate.round`, `majors` and `distinct`, which only numbered rounds write.
 - `stages.gate.batch`: written by Gate. `{ "state": "none" | "open" | "gated", "after_round": <n>, "minors": ["<finding id>"], "see_it_defects": ["<id>"], "commit": "<full sha>", "round": <n>, "owner_yes": ["<iso>: <which minors>"] }`. `none` when the first PASS left nothing to fix, `open` from the first PASS until the batch round runs, `gated` after it. `none` carries `state` and `after_round`; `open` carries those plus `minors`, `see_it_defects` and `owner_yes` (each may be empty); `gated` carries those plus `commit` and `round`. Absent fields are omitted, never null or placeholders. Reset only by a new plan revision.
-- `stages.see.filed_minors`: written by See it, a list of `{ "flow": "<name>", "issue": "<link>" }` for failed flows filed after the batch.
+- `stages.see.failed_flows`: written by See it, the name of each failed flow, one entry per failed flow, so its length equals `failed`.
+- `stages.see.filed_minors`: written by See it, a list of `{ "flow": "<name>", "issue": "<link>" }` for failed flows filed after the batch. A fail is evidence a merge check can carry only when `filed_minors` names each entry of `failed_flows` exactly once.
 - `stages.gate.rules`: `"2026-12-21"`, written by Gate before the first reviewer of the lane's first round is dispatched. A lane with any gate round started or recorded and no stamp follows the earlier rules to the end; Gate never adds the stamp to such a lane.
 
 `/dstack` with no argument prints this file as a table and names the next stage.

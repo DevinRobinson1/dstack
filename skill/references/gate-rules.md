@@ -130,8 +130,9 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
   6. Any git error or unreadable output is `round (git error: <message>)`. Uncertainty routes up.
   7. The See it line, from `stages.see.state` and the incoming paths:
      - If See it was `not_applicable`, the line is `SEE_IT: recheck (not_applicable before)`, followed by any incoming UI paths. Nothing ran, so nothing is carried. See it decides applicability again at the merge head by its own rule in stages.md, and the merge check's reviewers are also asked: does main's incoming change make this lane's change visible on any screen? A yes from either makes See it apply. Its flows then come from a plan revision with the owner's yes, or the owner waives the evidence with the existing waiver. A no keeps `not_applicable`, with the recheck named in its reason.
-     - If See it has evidence (a pass, or a fail with filed minors), `SEE_IT: rerun (<reason>)` whenever an incoming path is under the UI prefix (default `client/`), and whenever routing is on, because the router measures the lane and cannot yet be asked about an incoming change. Routing is read from `routing.enabled` in the config file; a missing or unreadable config counts as on.
-     - `SEE_IT: carry` only for a lane with See it evidence, routing off, and no incoming UI path, which is See it's own routing-off test applied to the incoming change.
+     - See it has evidence only at the lane head: a `pass`, or a `fail` whose `filed_minors` names each of its `failed_flows` exactly once (state.md). Anything else is `SEE_IT: rerun (no See it evidence: <why>)`.
+     - If See it has evidence, `SEE_IT: rerun (<reason>)` whenever an incoming path is under the UI prefix (default `client/`); whenever main changes the config file, matched by the file's repository path as written and with links resolved, or by a folder above it, without regard to case; whenever that file cannot be placed inside the lane; and whenever routing is on, because the router measures the lane and cannot yet be asked about an incoming change. Routing is read from `routing.enabled` in the config file; a missing or unreadable config counts as on.
+     - `SEE_IT: carry` only for a lane with See it evidence, routing off, no incoming UI path and no incoming change to the config file, which is See it's own routing-off test applied to the incoming change.
      - `rerun` means See it runs the plan's Flows again at the merge head. It does not decide again whether See it applies, because it already applied, so a lane that had See it evidence never loses it to a skip.
 - On `check`, the steps are:
   1. Merge main in (no conflicts by construction). If origin/main or the lane head no longer equals the shas the script printed, run the script again first.
@@ -139,7 +140,7 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
   3. Re-run the caller list (section 1) for the lane's changed symbols on the merged tree.
   4. Every gate reviewer gets, pasted into the prompt as section 2 requires: the incoming change (`git diff <last gated head> <merge head>`), the lane's gated change (`git diff <base> <last gated head>`), the plan's Claim, and the new caller list. Each is asked: does main's incoming change break, or get broken by, what this lane changes? On a `recheck`, each is also asked the visibility question in step 7. Findings about the lane's own code that the merge did not affect are out of scope for the check.
   5. No in-scope major means the merge check passes:
-     - record `retro.cjs --record outcome pr=N head=<merge sha> round=merge majors=0 distinct=0 blocked=false infra=false`;
+     - record `node "<skill>/scripts/retro.cjs" --record outcome pr=N head=<merge sha> round=merge majors=0 distinct=0 blocked=false infra=false`, run from the lane root;
      - set `stages.gate.head` to the merge sha, leaving `round`, `majors` and `distinct` describing the last numbered round, so S3 still compares numbered rounds only;
      - append the entry to `stages.gate.merge_checks` (shape in state.md).
      A passed merge check is a gate PASS at the merge head for Ship (S6), and is not a round for S3. Its PR comment says "merge check, not a round". Minors it finds are filed as section 6 says for minors after the batch.
@@ -154,7 +155,7 @@ The Gate line in the Stages block says `block, cap-reached, cap-hit draft, <n> m
   1. Run See it at the PASS head straight away, or record `not_applicable` by its own rule. Classify each See it defect by section 7: a See it major is a BLOCK.
   2. If the PASS left no accepted in-scope minors and See it found no defects, there is no batch: `stages.gate.batch.state = "none"`, and the PR goes on to the final merge check and the merge word.
   3. Otherwise, the batch: answer the class rule once for every accepted minor and every See it defect, fix them all in one commit, Prove, then one numbered gate round (the batch round), then See it again at the new head.
-- Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in every later numbered round, including one a merge of main forces:
+- Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in the batch round itself and every later numbered round, including one a merge of main forces (the batch is `gated` as soon as the batch round's verdict is in, so its own findings follow these rules whatever its verdict):
   - majors take the normal BLOCK path, S3 applies, and the fix commit fixes majors only;
   - minors are filed as GitHub issues and listed in the PR body under `## Minors filed after the batch` (pr-evidence.md), not fixed;
   - a See it major is a BLOCK. A See it minor is filed the same way, and its flow stays `fail`: Ship accepts it only when the owner's yes at Ship names each filed See it minor (stages.md, What Ship accepts).

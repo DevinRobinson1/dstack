@@ -5,7 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { decide } = require("./merge-check.cjs");
+const { decide, configPaths } = require("./merge-check.cjs");
 const script = path.join(__dirname, "merge-check.cjs");
 
 function fixture(run) {
@@ -50,7 +50,7 @@ function fixture(run) {
     function options(head, main, changes = {}) {
       const opts = Object.assign({
         head, main, state: { stages: { gate: { state: "pass", head }, see: { state: "pass", head } } },
-        config: { routing: { enabled: false } }, configPath: "dstack.config.json",
+        config: { routing: { enabled: false } }, configPaths: ["dstack.config.json"],
       }, changes);
       fs.writeFileSync(stateFile, JSON.stringify(opts.state));
       if (opts.config === null) {
@@ -58,9 +58,9 @@ function fixture(run) {
       } else fs.writeFileSync(configFile, opts.config === "unreadable" ? "not json" : JSON.stringify(opts.config));
       return opts;
     }
-    function cli(opts, extra = []) {
+    function cli(opts, extra = [], cwd = repo) {
       return spawnSync(process.execPath, [script, "--state", stateFile, "--head", opts.head, "--main", opts.main, ...extra],
-        { cwd: repo, env, encoding: "utf8" });
+        { cwd, env, encoding: "utf8" });
     }
     const f = { dir, repo, runner, git, write, commit, base, options, cli, stateFile };
     return run(f);
@@ -237,14 +237,23 @@ const CASES = [
     const opts = f.options(head, f.git("rev-parse", "HEAD")), r = decide(f.runner, opts);
     return [r.mergeCheck === "round", r.mergeReason === "shared files: sub"];
   })],
-  ["(r) incoming routing config changes rerun See it", () => fixture((f) => {
+  ["(r) main changing the config reruns See it, whatever form --config takes", () => fixture((f) => {
     const opts = disjoint(f, "dstack.config.json");
+    const want = "SEE_IT: rerun (routing config changed on main)";
     const r = decide(f.runner, opts), cli = f.cli(opts);
-    const dotted = f.cli(opts, ["--config", "./dstack.config.json"]);
-    const backslash = f.cli(opts, ["--config", ".\\dstack.config.json"]);
+    fs.mkdirSync(path.join(f.repo, "sub"));
+    const forms = ["./dstack.config.json", ".\\dstack.config.json", "././dstack.config.json", "sub/../dstack.config.json",
+      path.join(f.repo, "dstack.config.json")].map((form) => f.cli(opts, ["--config", form]));
+    const fromSub = f.cli(opts, ["--config", "../dstack.config.json"], path.join(f.repo, "sub"));
+    // A symlink to the config is the config. Windows without symlink rights cannot make one.
+    let link = null;
+    try { fs.symlinkSync("dstack.config.json", path.join(f.repo, "cfg-link.json")); link = f.cli(opts, ["--config", "cfg-link.json"]); }
+    catch (e) { if (process.platform !== "win32" || e.code !== "EPERM") throw e; console.log("  note: (r) symlink form not checked: EPERM on Windows"); }
+    // A config main adds while the lane has none is still placed by its path.
+    const absent = f.options(opts.head, opts.main, { config: null }), added = f.cli(absent);
     return [r.mergeCheck === "check", r.seeIt === "rerun", r.seeReason === "routing config changed on main",
-      cli.status === 0, lines(cli)[3] === "SEE_IT: rerun (routing config changed on main)",
-      dotted.status === 0, lines(dotted)[3] === lines(cli)[3], backslash.status === 0, lines(backslash)[3] === lines(cli)[3]];
+      cli.status === 0, lines(cli)[3] === want, forms.every((c) => c.status === 0 && lines(c)[3] === want),
+      fromSub.status === 0, lines(fromSub)[3] === want, link === null || lines(link)[3] === want, lines(added)[3] === want];
   })],
   ["(s) carry requires See it evidence at this head and every failed flow filed", () => fixture((f) => {
     const opts = disjoint(f);
@@ -254,22 +263,61 @@ const CASES = [
     const wrongPass = withSee({ state: "pass", head: f.base });
     const wrongFail = withSee({ state: "fail", head: f.base });
     const shortPass = withSee({ state: "pass", head: opts.head.slice(0, 7) });
-    const filed = [{ flow: "checkout", issue: "https://example.invalid/issues/1" }];
+    const head = opts.head;
+    const checkout = { flow: "checkout", issue: "https://example.invalid/issues/1" };
+    const settings = { flow: "settings", issue: "https://example.invalid/issues/2" };
     const invalid = [
-      { state: "fail", head: opts.head, failed: 1 },
-      { state: "fail", head: opts.head, failed: 2, filed_minors: filed },
-      { state: "fail", head: opts.head, failed: 0, filed_minors: [] },
-      { state: "fail", head: opts.head, failed: 1.5, filed_minors: filed },
-      { state: "fail", head: opts.head, failed: 1, filed_minors: [{ flow: "checkout", issue: " " }] },
-      { state: "fail", head: opts.head, failed: 1, filed_minors: [{ flow: "", issue: "issue" }] },
+      { state: "fail", head, failed: 1, failed_flows: ["checkout"] },
+      { state: "fail", head, failed: 1, filed_minors: [checkout] },
+      { state: "fail", head, failed: 0, failed_flows: [], filed_minors: [] },
+      { state: "fail", head, failed: 1.5, failed_flows: ["checkout"], filed_minors: [checkout] },
+      { state: "fail", head, failed: 2, failed_flows: ["checkout", "settings"], filed_minors: [checkout] },
+      { state: "fail", head, failed: 1, failed_flows: ["checkout", "settings"], filed_minors: [checkout] },
+      { state: "fail", head, failed: 2, failed_flows: ["checkout", "settings"], filed_minors: [checkout, checkout] },
+      { state: "fail", head, failed: 2, failed_flows: ["checkout", "checkout"], filed_minors: [checkout, settings] },
+      { state: "fail", head, failed: 1, failed_flows: ["settings"], filed_minors: [checkout] },
+      { state: "fail", head, failed: 1, failed_flows: ["checkout"], filed_minors: [{ flow: "checkout", issue: " " }] },
+      { state: "fail", head, failed: 1, failed_flows: [" "], filed_minors: [{ flow: " ", issue: "issue" }] },
+      { state: "fail", head, failed: 1, failed_flows: [" "], filed_minors: [{ flow: "checkout", issue: " " }] },
+      { state: "fail", head, failed: 1, failed_flows: ["checkout"], filed_minors: [null] },
     ].map(withSee);
-    const complete = withSee({ state: "fail", head: opts.head, failed: 1, filed_minors: filed });
+    const complete = withSee({ state: "fail", head, failed: 1, failed_flows: ["checkout"], filed_minors: [checkout] });
+    const both = withSee({ state: "fail", head, failed: 2, failed_flows: ["settings", " checkout "], filed_minors: [checkout, settings] });
     const unresolved = decide(f.runner, Object.assign({}, opts, { head: "not-a-revision" }));
     return [wrongPass.seeIt === "rerun", wrongPass.seeReason === "no See it evidence: pass at another head",
       wrongFail.seeIt === "rerun", wrongFail.seeReason === "no See it evidence: fail at another head",
       shortPass.seeReason === wrongPass.seeReason,
-      invalid.every((r) => r.seeIt === "rerun" && r.seeReason === "no See it evidence: fail without every failed flow filed"),
-      complete.mergeCheck === "check", complete.seeIt === "carry", unresolved.seeIt === "rerun", unresolved.seeReason === "lane head unresolved"];
+      ...invalid.map((r) => r.mergeCheck === "check" && r.seeIt === "rerun" && r.seeReason === "no See it evidence: fail without every failed flow filed"),
+      complete.mergeCheck === "check", complete.seeIt === "carry", both.seeIt === "carry",
+      unresolved.seeIt === "rerun", unresolved.seeReason === "lane head unresolved"];
+  })],
+  ["(t) a config under a path main replaces, in another case, or outside the lane reruns See it", () => fixture((f) => {
+    const opts = disjoint(f, "conf");
+    const withPaths = (paths) => decide(f.runner, Object.assign({}, opts, { configPaths: paths }));
+    const under = withPaths(["conf/dstack.config.json"]), caseOnly = withPaths(["CONF"]), sibling = withPaths(["conference.json"]);
+    const none = withPaths([]), missing = withPaths(undefined);
+    const outsideFile = path.join(f.dir, "outside.json");
+    fs.writeFileSync(outsideFile, JSON.stringify({ routing: { enabled: false } }));
+    const outside = f.cli(opts, ["--config", outsideFile]);
+    const placed = configPaths("dstack.config.json", f.repo, f.runner);
+    const unplacedBy = [
+      () => ({ status: 128, stdout: `${f.repo}\n`, stderr: "fatal" }), // failed, though it printed a path
+      () => ({ status: 0, stdout: "\n", stderr: "" }),
+      () => { throw new Error("spawn failed"); },
+      () => ({ status: 0, stdout: null, stderr: "" }),
+    ].map((runner) => configPaths("dstack.config.json", f.repo, runner));
+    // An empty answer is not the current folder: asked from the folder that holds the
+    // file, as the command line does, it still places nothing.
+    const emptyTop = configPaths("dstack.config.json", process.cwd(), () => ({ status: 0, stdout: "\n", stderr: "" }));
+    const notFiles = [".", ".."].map((p) => configPaths(p, f.repo, f.runner));
+    // On Windows a path on another drive has no relative path from the lane.
+    const otherDrive = process.platform === "win32" ? configPaths("Z:/elsewhere/dstack.config.json", f.repo, f.runner) : [];
+    const changed = "routing config changed on main", unplaced = "config path not inside the lane";
+    return [under.mergeCheck === "check", under.seeIt === "rerun", under.seeReason === changed, caseOnly.seeReason === changed,
+      sibling.seeIt === "carry", none.seeReason === unplaced, missing.seeReason === unplaced,
+      outside.status === 0, lines(outside)[3] === `SEE_IT: rerun (${unplaced})`,
+      JSON.stringify(placed) === JSON.stringify(["dstack.config.json"]),
+      ...unplacedBy.map((p) => Array.isArray(p) && p.length === 0), emptyTop.length === 0, ...notFiles.map((p) => p.length === 0), otherDrive.length === 0];
   })],
 ];
 

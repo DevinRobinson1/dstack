@@ -92,7 +92,7 @@ Gemini is at Gate for the reason the `needs: ["text", "agent"]` note below alrea
 
 How: the runner (Plan 3) dispatches up to three PRs at once, each lane with its own `DATABASE_URL_TEST`, with auto-merge off. Until it lands, `review-loop3.sh` one at a time, which never merges. Read the reviews at the paths in `verdict.json`'s `codex.reviewFile` and `grok.reviewFile`, never a `.md` by name: a round directory is reused. Compare `verdict.head` to the live PR head before acting on any finding; if they differ, the round is about a different commit and does not count.
 
-On BLOCK: read each reviewer's findings as they land and begin the class rule on them. Edit nothing until all three reviews are in against the same head. Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again.
+On BLOCK: read each reviewer's findings as they land and begin the class rule on them. Edit nothing until all three reviews are in against the same head. Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`, which includes the batch round's own BLOCK), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again.
 
 On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final merge check).
 
@@ -104,7 +104,7 @@ On PASS: see gate-rules.md section 6 (one minors batch) and section 5 (the final
 
 **Who:** a real browser drives the app on the lane. Gemini judges the screenshots against the plan's Flows. Claude adjudicates Gemini the way it adjudicates Codex and Grok.
 **Needs:** `stages.gate.state = pass` at the current head, or, after a merge check whose `SEE_IT` line said `carry`, a pass carried to the merge head that names its source head in `stages.see.carried_from`, and the plan's Flows section. Routing decides whether this stage applies: `route.cjs --stage see --head <sha>` asks whether a customer would notice, and below the configured mark this stage writes `not_applicable` with the probability as its reason and returns; that needs no yes. With routing off, the fallback is the old test, a diff that touches nothing under `client/`. An unknown always runs. A run after `SEE_IT: rerun` runs the plan's Flows without deciding applicability again; a run after `SEE_IT: recheck` decides applicability again at the merge head, counting a merge-check reviewer's yes to the visibility question as applies.
-**Produces:** per named flow: a before screenshot, an after screenshot, Gemini's one-paragraph read, and pass or fail, attached to the PR under the See it section; and `stages.see` with `head`, `flows`, `passed`, `failed`.
+**Produces:** per named flow: a before screenshot, an after screenshot, Gemini's one-paragraph read, and pass or fail, attached to the PR under the See it section; and `stages.see` with `head`, `flows`, `passed`, `failed`, and `failed_flows`, the name of each failed flow.
 **Owner reads:** the screenshots. The one stage where they judge the work directly.
 **Stop:** see "What Ship accepts" below, enforced by Ship's pre-flight.
 
@@ -120,7 +120,7 @@ What Ship accepts from See it, exhaustively: `pass` at the current head with `fl
 **Owner reads:** the merge list page, one row per PR: claim, proof line, verdict, ticket outcome, email outcome, deploy state.
 **Stop:** S5, S6.
 
-**Retro:** after the merge, `node scripts/retro.cjs --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`. This is the row question 5 pairs against the risk index.
+**Retro:** after the merge, `node "<skill>/scripts/retro.cjs" --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`, run from the lane root. This is the row question 5 pairs against the risk index.
 
 How, and what each step proves:
 1. `gh pr view N --json baseRefName` says `main`. Proves the base, nothing else.
