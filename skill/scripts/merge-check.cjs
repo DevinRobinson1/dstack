@@ -31,6 +31,18 @@ function covers(gitPath, configPath) {
   return a === b || b.startsWith(`${a}/`);
 }
 
+// The UI folder as git writes a repository path: backslashes are separators,
+// and `.` parts, repeated slashes and a trailing slash name the same folder, so
+// `./client/`, `client//` and `.\client\` are all `client`. An absolute path or
+// a `..` part names no folder inside the lane: null. An empty answer (`.`) is
+// the whole lane.
+function uiFolder(raw) {
+  const s = String(raw).replace(/\\/g, "/");
+  if (s.startsWith("/") || /^[A-Za-z]:/.test(s)) return null;
+  const parts = s.split("/").filter((p) => p !== "" && p !== ".");
+  return parts.includes("..") ? null : parts.join("/");
+}
+
 // The config file's repository path, or [] when it cannot be placed in the lane.
 // It is placed only when the system reaches it by the path as written: a link
 // anywhere on that path (to the file, in a chain, or a folder) places nothing,
@@ -77,8 +89,10 @@ function decide(gitRunner, opts) {
 
   function see() {
     // A UI path is the UI folder itself (a submodule changes as that one path),
-    // a path inside it, or a folder above it, without regard to case.
-    const ui = (opts.uiPrefix || "client/").replace(/\\/g, "/").replace(/\/+$/, "");
+    // a path inside it, or a folder above it, without regard to case. A UI
+    // folder that is the whole lane, or that names no folder inside it, cannot
+    // rule a path out, so every incoming path counts.
+    const ui = uiFolder(opts.uiPrefix || "client/");
     result.uiPaths = incoming === null ? [] : incoming.filter((p) => !ui || covers(p, ui) || covers(ui, p));
     if (seeState === "not_applicable") {
       result.seeIt = "recheck";
@@ -215,6 +229,10 @@ function main(argv) {
   }
   if (!["--state", "--head", "--main"].every((f) => args[f])) {
     console.error("Usage: node merge-check.cjs --state <file> --head <rev> --main <rev> [--ui-prefix client/] [--config dstack.config.json]");
+    return 2;
+  }
+  if (args["--ui-prefix"] !== undefined && uiFolder(args["--ui-prefix"]) === null) {
+    console.error(`merge-check.cjs: --ui-prefix must name a folder inside the lane, not an absolute path or a path with a .. part: ${args["--ui-prefix"]}`);
     return 2;
   }
   const rawState = readJSON(args["--state"], null);

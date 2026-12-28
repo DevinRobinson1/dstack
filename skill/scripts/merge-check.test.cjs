@@ -419,6 +419,26 @@ const CASES = [
     const near = disjoint(f, "clientele/app.js"), r = decide(f.runner, near);
     return [r.mergeCheck === "check", r.seeIt === "carry", r.uiPaths.length === 0];
   })],
+  ["(z) every spelling of the UI folder names the same folder, and one outside the lane is refused", () => fixture((f) => {
+    const opts = disjoint(f, "client/web/app.js"), bs = String.fromCharCode(92);
+    const spell = (p) => decide(f.runner, Object.assign({}, opts, { uiPrefix: p }));
+    // Each names client/web or the client folder above it.
+    const same = ["./client/", "client//web/", `.${bs}client${bs}web${bs}`, "./client/./web/", "./CLIENT//"].map(spell);
+    const other = spell("./views//");
+    const cli = (p) => f.cli(opts, ["--ui-prefix", p]);
+    const dot = cli("./client/"), refused = ["../client", "/client", "C:/client", `client${bs}..${bs}web`].map(cli);
+    return [...same.map((r) => r.seeIt === "rerun" && r.seeReason === "client/web/app.js"), other.seeIt === "carry",
+      dot.status === 0, lines(dot)[3] === "SEE_IT: rerun (client/web/app.js)",
+      ...refused.map((r) => r.status === 2 && r.stdout === "" && /--ui-prefix must name a folder inside the lane/.test(r.stderr))];
+  })],
+  ["(z2) a UI folder that is the whole lane, or outside it, counts every incoming path", () => fixture((f) => {
+    // The incoming path is under no UI folder, so only counting every path reruns See it.
+    const opts = disjoint(f, "notes/readme.txt");
+    const outside = ["../client", "client/../web", "/client", "C:/client"].map((p) => decide(f.runner, Object.assign({}, opts, { uiPrefix: p })));
+    const whole = f.cli(opts, ["--ui-prefix", "."]), plain = decide(f.runner, opts);
+    return [...outside.map((r) => r.seeIt === "rerun" && r.seeReason === "notes/readme.txt"),
+      whole.status === 0, lines(whole)[3] === "SEE_IT: rerun (notes/readme.txt)", plain.seeIt === "carry"];
+  })],
 ];
 
 let pass = 0;

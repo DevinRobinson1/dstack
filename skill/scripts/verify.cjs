@@ -424,6 +424,7 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/gate-rules.md", "whenever main changes the config file, matched by its repository path or by a folder above it, without regard to case; whenever that file cannot be placed inside the lane, which includes a file the system reaches through a link (to the file, in a chain, or a folder on its path) and any `--config` path with a `..` part, because main could repoint a link without changing the file;"],
     ["references/gate-rules.md", "including the `git rev-parse --show-toplevel` call that places the config file."],
     ["references/gate-rules.md", "whenever an incoming path is the UI folder (default `client/`), a path inside it, or a folder above it, without regard to case, because a UI folder that is a submodule changes as that one path;"],
+    ["references/gate-rules.md", "`./` parts, repeated slashes and a trailing slash name the same folder, `.` names the whole lane, and an absolute path or a path with a `..` part is a usage error."],
     ["references/gate-rules.md", "a revision that does not resolve prints as `<rev> (unresolved)`, and the answer is then `MERGE_CHECK: round`;"],
     ["references/gate-rules.md", "write `$HOME`, not `~`, because a shell does not expand `~` inside the double quotes these commands use"],
     ["references/stages.md", "with `<skill>` the installed skill's directory as gate-rules.md section 5 writes it (`$HOME`, not `~`)."],
