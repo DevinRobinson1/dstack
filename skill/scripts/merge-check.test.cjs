@@ -326,7 +326,8 @@ const CASES = [
     // An empty answer is not the current folder: asked from the folder that holds the
     // file, as the command line does, it still throws.
     const emptyTop = thrown(() => configPaths("dstack.config.json", process.cwd(), () => ({ status: 0, stdout: "\n", stderr: "" }))) === noTop;
-    const notFiles = [".", ".."].map((p) => configPaths(p, f.repo, f.runner));
+    // The folder above the lane, named without a `..` part, is outside it too.
+    const notFiles = [".", "..", f.dir].map((p) => configPaths(p, f.repo, f.runner));
     // On Windows a path on a drive that is not there places nothing.
     const otherDrive = process.platform === "win32" ? configPaths("Z:/elsewhere/dstack.config.json", f.repo, f.runner) : [];
     const changed = "routing config changed on main", unplaced = "config path not placed in the lane";
