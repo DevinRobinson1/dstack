@@ -49,8 +49,8 @@ function fixture(run) {
     const configFile = path.join(repo, "dstack.config.json");
     function options(head, main, changes = {}) {
       const opts = Object.assign({
-        head, main, state: { stages: { gate: { state: "pass", head }, see: { state: "pass" } } },
-        config: { routing: { enabled: false } },
+        head, main, state: { stages: { gate: { state: "pass", head }, see: { state: "pass", head } } },
+        config: { routing: { enabled: false } }, configPath: "dstack.config.json",
       }, changes);
       fs.writeFileSync(stateFile, JSON.stringify(opts.state));
       if (opts.config === null) {
@@ -86,7 +86,7 @@ const CASES = [
     const opts = disjoint(f);
     const r = decide(f.runner, opts), cli = f.cli(opts);
     const expected = [`LANE_HEAD: ${opts.head}`, `MAIN: ${opts.main}`, "MERGE_CHECK: check", "SEE_IT: carry", "SHARED_FILES: none", "CONFLICT: no"];
-    const resolved = decide(f.runner, Object.assign({}, opts, { head: "lane", main: "main", state: { stages: { gate: { state: "pass", head: "lane" }, see: { state: "pass" } } } }));
+    const resolved = decide(f.runner, Object.assign({}, opts, { head: "lane", main: "main" }));
     return [r.mergeCheck === "check", r.exitCode === 0, r.seeIt === "carry", r.conflict === "no", cli.status === 0,
       JSON.stringify(lines(cli)) === JSON.stringify(expected), resolved.laneHead === opts.head, resolved.mergeCheck === "check"];
   })],
@@ -179,7 +179,9 @@ const CASES = [
   ["(l) only a verified gate PASS at this head may use a check", () => fixture((f) => {
     const opts = disjoint(f);
     const states = [null, { stages: { gate: { state: "block", head: opts.head } } },
-      { stages: { gate: { state: "pass", head: f.base } } }];
+      { stages: { gate: { state: "pass", head: f.base } } },
+      { stages: { gate: { state: "pass", head: "lane" } } },
+      { stages: { gate: { state: "pass", head: opts.head.slice(0, 7) } } }];
     const checks = states.map((state) => decide(f.runner, Object.assign({}, opts, { state })));
     fs.writeFileSync(f.stateFile, "not json"); const unreadable = f.cli(opts);
     fs.unlinkSync(f.stateFile); const missing = f.cli(opts);
@@ -215,6 +217,59 @@ const CASES = [
     const missing = spawnSync(process.execPath, [script], { cwd: f.repo, encoding: "utf8" });
     return [r.mergeCheck === "check", r.seeIt === "recheck", r.uiPaths.length === 0,
       lines(cli)[3] === "SEE_IT: recheck (not_applicable before)", usage.status === 2, missing.status === 2];
+  })],
+  ["(q) shared gitlinks remain visible when config ignores submodules", () => fixture((f) => {
+    f.git("config", "diff.ignoreSubmodules", "all");
+    f.git("update-index", "--add", "--cacheinfo", `160000,${f.base},sub`);
+    f.git("commit", "-m", "gitlink base");
+    const common = f.git("rev-parse", "HEAD");
+    f.git("branch", "-f", "lane", common);
+    const target = f.git("commit-tree", f.git("rev-parse", "HEAD^{tree}"), "-p", common, "-m", "sub target");
+    f.git("checkout", "lane");
+    f.write("lane.txt", "lane\n"); f.git("add", "lane.txt");
+    f.git("update-index", "--add", "--cacheinfo", `160000,${target},sub`);
+    f.git("commit", "-m", "lane gitlink");
+    const head = f.git("rev-parse", "HEAD");
+    f.git("checkout", "main");
+    f.write("main.txt", "main\n"); f.git("add", "main.txt");
+    f.git("update-index", "--add", "--cacheinfo", `160000,${target},sub`);
+    f.git("commit", "-m", "main gitlink");
+    const opts = f.options(head, f.git("rev-parse", "HEAD")), r = decide(f.runner, opts);
+    return [r.mergeCheck === "round", r.mergeReason === "shared files: sub"];
+  })],
+  ["(r) incoming routing config changes rerun See it", () => fixture((f) => {
+    const opts = disjoint(f, "dstack.config.json");
+    const r = decide(f.runner, opts), cli = f.cli(opts);
+    const dotted = f.cli(opts, ["--config", "./dstack.config.json"]);
+    const backslash = f.cli(opts, ["--config", ".\\dstack.config.json"]);
+    return [r.mergeCheck === "check", r.seeIt === "rerun", r.seeReason === "routing config changed on main",
+      cli.status === 0, lines(cli)[3] === "SEE_IT: rerun (routing config changed on main)",
+      dotted.status === 0, lines(dotted)[3] === lines(cli)[3], backslash.status === 0, lines(backslash)[3] === lines(cli)[3]];
+  })],
+  ["(s) carry requires See it evidence at this head and every failed flow filed", () => fixture((f) => {
+    const opts = disjoint(f);
+    function withSee(see) {
+      return decide(f.runner, Object.assign({}, opts, { state: { stages: { gate: opts.state.stages.gate, see } } }));
+    }
+    const wrongPass = withSee({ state: "pass", head: f.base });
+    const wrongFail = withSee({ state: "fail", head: f.base });
+    const shortPass = withSee({ state: "pass", head: opts.head.slice(0, 7) });
+    const filed = [{ flow: "checkout", issue: "https://example.invalid/issues/1" }];
+    const invalid = [
+      { state: "fail", head: opts.head, failed: 1 },
+      { state: "fail", head: opts.head, failed: 2, filed_minors: filed },
+      { state: "fail", head: opts.head, failed: 0, filed_minors: [] },
+      { state: "fail", head: opts.head, failed: 1.5, filed_minors: filed },
+      { state: "fail", head: opts.head, failed: 1, filed_minors: [{ flow: "checkout", issue: " " }] },
+      { state: "fail", head: opts.head, failed: 1, filed_minors: [{ flow: "", issue: "issue" }] },
+    ].map(withSee);
+    const complete = withSee({ state: "fail", head: opts.head, failed: 1, filed_minors: filed });
+    const unresolved = decide(f.runner, Object.assign({}, opts, { head: "not-a-revision" }));
+    return [wrongPass.seeIt === "rerun", wrongPass.seeReason === "no See it evidence: pass at another head",
+      wrongFail.seeIt === "rerun", wrongFail.seeReason === "no See it evidence: fail at another head",
+      shortPass.seeReason === wrongPass.seeReason,
+      invalid.every((r) => r.seeIt === "rerun" && r.seeReason === "no See it evidence: fail without every failed flow filed"),
+      complete.mergeCheck === "check", complete.seeIt === "carry", unresolved.seeIt === "rerun", unresolved.seeReason === "lane head unresolved"];
   })],
 ];
 

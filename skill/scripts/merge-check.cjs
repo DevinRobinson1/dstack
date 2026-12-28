@@ -10,11 +10,12 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 function decide(gitRunner, opts) {
   const state = opts.state;
-  const seeState = state && state.stages && state.stages.see && state.stages.see.state;
+  const seeEntry = state && state.stages && state.stages.see;
+  const seeState = seeEntry && seeEntry.state;
   let incoming = null;
   const result = {
     laneHead: `${opts.head} (unresolved)`, main: `${opts.main} (unresolved)`,
-    mergeCheck: "round", mergeReason: "", seeIt: "rerun", seeReason: "",
+    mergeCheck: "round", mergeReason: "", seeIt: "rerun", seeReason: "lane head unresolved",
     uiPaths: [], shared: null, conflict: "not checked", exitCode: 1,
   };
 
@@ -26,9 +27,21 @@ function decide(gitRunner, opts) {
     } else if (seeState !== "pass" && seeState !== "fail") {
       result.seeIt = "rerun";
       result.seeReason = `no See it evidence: ${seeState || "missing"}`;
+    } else if (typeof seeEntry.head !== "string" || !SHA.test(seeEntry.head) || seeEntry.head !== result.laneHead) {
+      result.seeIt = "rerun";
+      result.seeReason = `no See it evidence: ${seeState} at another head`;
+    } else if (seeState === "fail" && (!Array.isArray(seeEntry.filed_minors) || !seeEntry.filed_minors.length ||
+      !Number.isInteger(seeEntry.failed) || seeEntry.failed !== seeEntry.filed_minors.length ||
+      !seeEntry.filed_minors.every((entry) => entry && typeof entry.flow === "string" && entry.flow.trim() &&
+        typeof entry.issue === "string" && entry.issue.trim()))) {
+      result.seeIt = "rerun";
+      result.seeReason = "no See it evidence: fail without every failed flow filed";
     } else if (incoming === null) {
       result.seeIt = "rerun";
       result.seeReason = "incoming paths unknown";
+    } else if (incoming.includes(opts.configPath || "dstack.config.json")) {
+      result.seeIt = "rerun";
+      result.seeReason = "routing config changed on main";
     } else if (result.uiPaths.length) {
       result.seeIt = "rerun";
       result.seeReason = result.uiPaths[0];
@@ -65,7 +78,7 @@ function decide(gitRunner, opts) {
     return r.status === 0;
   }
   function paths(base, side) {
-    const r = git(["diff", "--name-only", "-z", "--no-renames", base, side]);
+    const r = git(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", "--no-relative", base, side]);
     if (r.status !== 0) throw error(r, "path diff failed");
     if (!r.stdout) return [];
     if (!r.stdout.endsWith("\0")) throw new Error("unreadable path diff");
@@ -74,16 +87,12 @@ function decide(gitRunner, opts) {
     return list;
   }
 
-  see();
   try {
     result.laneHead = resolve(opts.head);
+    see();
     result.main = resolve(opts.main);
     const gate = state && state.stages && state.stages.gate;
-    let gateHead = null;
-    if (gate && gate.state === "pass" && typeof gate.head === "string") {
-      try { gateHead = resolve(gate.head); } catch { /* no verified PASS */ }
-    }
-    if (!gate || gate.state !== "pass" || gateHead !== result.laneHead)
+    if (!gate || gate.state !== "pass" || typeof gate.head !== "string" || !SHA.test(gate.head) || gate.head !== result.laneHead)
       return round(`no gate PASS at ${result.laneHead.slice(0, 7)}`);
 
     const bases = git(["merge-base", "--all", result.laneHead, result.main]);
@@ -150,6 +159,7 @@ function main(argv) {
     state: rawState === "unreadable" ? null : rawState,
     head: args["--head"], main: args["--main"], uiPrefix: args["--ui-prefix"] || "client/",
     config: readJSON(args["--config"] || "dstack.config.json", null),
+    configPath: (args["--config"] || "dstack.config.json").replace(/\\/g, "/").replace(/^\.\//, ""),
   });
   // Keep the report at six lines even when git paths or errors contain newlines.
   const line = (s) => String(s).replace(/\r/g, "\\r").replace(/\n/g, "\\n");

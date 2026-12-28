@@ -21,7 +21,7 @@ The owner is one named person, read from `owner.name` in `dstack.config.json`. I
 
 Every stage reads and writes `.dstack/state.json` at the lane root; Intake creates it. Nothing about where a change is lives in memory. `references/state.md` has the field shape; read it when you write the file.
 
-Allowed `state` values: `pending`, `done`, `pass`, `block`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`. A `skipped` entry carries `"owner_yes": "<iso>"` or it is invalid. Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check. A routed stage records its `tier` and `model`; Gate also records `distinct` for S3.
+Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`. A `skipped` entry carries `"owner_yes": "<iso>"` or it is invalid. Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check. A routed stage records its `tier` and `model`; Gate also records `distinct` for S3.
 
 `/dstack` with no argument prints the state as a table and names the next stage.
 

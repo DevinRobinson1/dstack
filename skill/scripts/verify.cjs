@@ -403,6 +403,8 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/stages.md", "Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again."],
     ["references/stages.md", "What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or the same carried pass, with the same named source head and merge check; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it."],
     ["references/pr-evidence.md", "## Minors filed after the batch"],
+    ["SKILL.md", "Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`."],
+    ["references/state.md", "Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`."],
     ["SKILL.md", "Infra rounds and merge checks do not count as rounds.", true],
     ["references/stages.md", "Infra rounds and merge checks do not count as rounds.", true],
     ["SKILL.md", "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check."],
@@ -415,6 +417,7 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/stages.md", "after the merge, `node scripts/retro.cjs --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`."],
   ];
   for (const [file, sentence, canonical] of pins) {
+    if (file === "../README.md" && !fs.existsSync(path.join(root, file))) continue;
     const text = canonical
       ? ((block(read(file), file) || "").split("\n").find((line) => line.startsWith("- **S3 Gate.**")) || "")
       : read(file);

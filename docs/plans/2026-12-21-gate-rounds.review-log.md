@@ -496,3 +496,19 @@ Same Codex thread, resumed. Changed SKILL.md (S3, the stale sentence's pointer),
 Codex's report: every guarantee G1 to G13 seen to fail under its mutation, plus each new pin under a one-word change. Clarifications it reports: merge-check runs with the lane root as the working directory, by absolute path to the installed script; a See it state other than pass, fail or not_applicable gives `rerun (no See it evidence: <state>)`, the uncertainty-routes-up reading where the plan is silent.
 
 Claude's verdict: script and fixtures read in full. Every git call is an argument list; every doubt is `round`; carry only with routing explicitly off; fixtures (c), (f), (i), (j) are built so only the intended check catches them. Windows: verify OK (SKILL.md 1680 words), retro 38/38, exec 18/18, merge-check 16/16 on git 2.53. Full `npm run verify` in WSL: every suite OK, merge-check 16/16 on git 2.43, gate-rules 45 passed 0 failed, exit 0 in 72 s. No em dashes. Accepted. Prove runs the mutations again, by Claude.
+
+## Act 4: Gate
+
+### Round 1 at 54b5f84: BLOCK, 8 majors (7 distinct ideas), 1 minor
+
+Codex correctness BLOCK (3 majors), Codex operator BLOCK (5 majors, 1 minor), Gemini breadth PASS (no other instance; searched round counting, S3 copies, staleness, What Ship accepts, "blocks", "is a major"). Every finding checked against the source and confirmed. Findings, class-rule answers and follow-ups are on the PR (issue comment 8148716259). Follow-ups: #1 (retro --collect head), #6 (reviewer-run.sh on Windows), install.sh verifying the source rather than the copy.
+
+### Fix round 1 (Codex, same thread)
+
+merge-check.cjs: `stages.gate.head` must be a full sha equal to the resolved lane head, never resolved through git; See it evidence must be at the lane head, and a `fail` counts only with every failed flow in `stages.see.filed_minors`; both path diffs pass `--ignore-submodules=none --no-relative`; an incoming change to the `--config` file reruns See it. Docs: the command names the installed skill's path; `fail` joins both allowed-state lists (pinned); the PR Gate line has separate forms for no merge check yet, passed, not needed, and turned into a round; `stages.gate.batch` fields per state. verify.cjs skips the README pin when the README is absent. Fixtures (q), (r), (s) and two new cases in (l). Codex saw (q) fail before the submodule flag.
+
+### Fix round 2 (Codex, same thread)
+
+gate-rules.test.sh: five checks that run verify.cjs from a skill-only copy (no README, reaches its report, exit 1) and from a copy with a changed README pin. Codex saw three fail with the guard removed. The pr-evidence sentence about merge-check clauses moved out of the template.
+
+Claude's verdict: both diffs read in full; in scope; no em dashes. `--no-relative` is defensive (the script runs from the lane root, where it changes nothing) and carries no guarantee. WSL `npm run verify` exit 0 in 73 s: merge-check 19 of 19, gate-rules 50 of 50, exec 18 of 18. Prove: 42 mutations (the original 33, three re-anchored, plus G14 to G20), 42 seen to fail, tree restored byte for byte. Both Codex fix rounds are spent; any later fix is Claude's.

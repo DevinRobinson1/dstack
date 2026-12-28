@@ -17,7 +17,7 @@ The owner reads this and never the diff. Every section is present and non-empty,
     plan:    done, Codex APPROVED <date>, the owner yes <date>   | done, Codex review skipped (under twenty lines), the owner yes <date>
     build:   done, by codex, <n> fix rounds   | done, by claude, because codex fix rounds spent
     prove:   done, <n> guarantees, <n> seen to fail, proof command green, on <short sha>
-    gate:    pending   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check pass at <short sha> (not a round)   | block, <majors> majors, see comment
+    gate:    pending   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check pass at <merge head short sha> (not a round)   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check not needed, main already in the lane   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check turned into round <n>, see comment   | block, <majors> majors, see comment
     see:     pending   | pass at <short sha>, <n> flows, 0 fail   | pass carried from <short sha> across a merge check   | fail, <n> of <m> flows   | fail, <n> of <m> flows, minor, filed <issue links>, accepted by the owner <date>: "<their words>"   | not_applicable, no client/ change   | not_built, UI claims on a source guard only   | waived by the owner <date>: "<their words>"
     ship:    pending   | merged <short squash sha>, containment verified file by file; ticket <state>; email <state>; deploy <state>
     watch:   pending   | not_built, deploy is unwatched, treat as unknown   | green   | broke: <what>
@@ -66,6 +66,8 @@ The owner reads this and never the diff. Every section is present and non-empty,
 
     ## Rollback
     <from the plan: how to undo this, and for a migration whether it reverses and what data it touches>
+
+A merge-check clause is added only after merge-check.cjs and the merge check have run.
 
 Conditional sections, only when they apply, placed after Rollback and before the ticket marker:
 
