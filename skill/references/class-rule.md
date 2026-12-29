@@ -14,4 +14,4 @@ Signals that the rule was skipped:
 - the major count does not fall after a fix
 - a fix comment says "also" more than once
 
-The stop rule this feeds is S3: two consecutive real rounds where the major count did not fall, and the change is the wrong shape. Hand over.
+The stop rule this feeds is S3: two consecutive real rounds where the major count did not fall (a round with no in-scope major never counts as one), and the change is the wrong shape. Hand over.

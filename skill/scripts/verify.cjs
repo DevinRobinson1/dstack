@@ -408,6 +408,8 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["references/state.md", "Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`."],
     ["SKILL.md", "Infra rounds and merge checks do not count as rounds.", true],
     ["references/stages.md", "Infra rounds and merge checks do not count as rounds.", true],
+    ["SKILL.md", "A round with no in-scope major is never a comparison where the count did not fall.", true],
+    ["references/stages.md", "A round with no in-scope major is never a comparison where the count did not fall.", true],
     ["SKILL.md", "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check."],
     ["references/state.md", "A merge of main that `merge-check.cjs` marked `check` sets Prove and Gate to `stale` until Prove and the merge check pass, and sets See it to `stale` only on `SEE_IT: rerun` or `SEE_IT: recheck`."],
     ["references/gate-rules.md", "Only a lane whose `stages.gate.state` is `pass` with `stages.gate.head` equal to the lane head being merged."],

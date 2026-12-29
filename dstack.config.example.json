@@ -36,7 +36,7 @@
       "$comment": "Gate refuses to run if this key is true. Nothing merges on a gate result alone."
     },
     "maxRoundsWithoutProgress": 2,
-    "$comment": "Compare each round's in-scope major count to the previous real round. Infrastructure rounds do not count. Two comparisons with no fall means hand it to the owner, not a third round."
+    "$comment": "Compare each round's in-scope major count to the previous real round. Infrastructure rounds and merge checks do not count, and a round with no in-scope major is never a comparison with no fall. Two comparisons with no fall means hand it to the owner, not a third round."
   },
   "seeIt": {
     "command": "npx playwright test --config=playwright.dstack.config.ts",
