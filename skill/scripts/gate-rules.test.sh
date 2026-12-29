@@ -13,6 +13,22 @@ bad()  { fail=$((fail+1)); echo "  FAIL $1"; }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
 has() { grep -qF -- "$2" "$1"; }
 
+# Copy-install verifier checks.
+echo "verify.cjs copy installs"
+mkdir -p "$T/copy" "$T/with-readme"
+cp -R "$HERE/.." "$T/copy/skill"
+out=$(node "$T/copy/skill/scripts/verify.cjs" 2>&1); rc=$?
+check "a skill-only copy reaches the missing-config report" grep -qF 'dstack.config.example.json: missing' <<<"$out"
+check "a skill-only copy reports no ENOENT" bash -c '! grep -qF ENOENT <<<"$1"' _ "$out"
+check "a skill-only copy reports no README.md problem" bash -c '! grep -qF README.md <<<"$1"' _ "$out"
+check "a skill-only copy exits normally with problems, exit 1" test "$rc" = 1
+
+cp -R "$T/copy/skill" "$T/with-readme/skill"
+printf '%s\n' 'Anything the diff breaks anywhere, including callers in files it does not touch, is in scope, and blocks when it is a minor.' > "$T/with-readme/README.md"
+out=$(node "$T/with-readme/skill/scripts/verify.cjs" 2>&1); rc=$?
+check "a present README with one changed word still fails its pin" grep -qF '../README.md: missing required text' <<<"$out"
+# End copy-install verifier checks.
+
 echo "reviewer-run.sh"
 out=$(bash "$RR" --reviewer grok -- bash -c 'echo "VERDICT: APPROVE"' 2>/dev/null); rc=$?
 check "a verdict on the first attempt ends after 1 attempt" grep -q 'outcome=verdict reason=completed attempts=1' <<<"$out"

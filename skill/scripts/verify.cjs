@@ -286,7 +286,8 @@ if (!/references\/retro\.md/.test(skill)) problems.push("SKILL.md: does not poin
     // which is the same defect one level up: a rule stated but not enforced.
     const contracts = read("references/stages.md");
     for (const type of mod.TYPES) {
-      if (!new RegExp(`retro\\.cjs --record ${type}\\b`).test(contracts))
+      // A quoted path (`node "<skill>/scripts/retro.cjs" --record ...`) names the producer too.
+      if (!new RegExp(`retro\\.cjs"? --record ${type}\\b`).test(contracts))
         problems.push(`retro: nothing produces a "${type}" row. A contract in stages.md must name "retro.cjs --record ${type}", or the questions it feeds can never be answered.`);
       // A sixth row type added without required fields is this class returning
       // under a new name, so the schema is required to keep pace with TYPES.
@@ -388,6 +389,66 @@ if (!/exec\.cjs/.test(read("references/stages.md")))
     ["wall-clock default 45 minutes", /2700 \(45 minutes\)/],
   ];
   for (const [name, re] of need) if (!re.test(g)) problems.push(`gate-rules.md: does not state ${name}`);
+  // The written major and scope rules are pinned word for word. Only line
+  // endings and whitespace may change without changing the contract.
+  const normalize = (text) => text.replace(/\r\n/g, "\n").replace(/\s+/g, " ").trim();
+  const pins = [
+    ["references/gate-rules.md", "A finding is a major only if, left as it is, something goes wrong for a customer, a visitor or the owner: something does not work, shows wrong information, misleads them, or stops them finishing what they came to do. A finding that breaks a safety guarantee is always a major: private data or files reachable by someone who should not reach them, money charged or moved wrongly, sign-in or access checks weakened, or data lost or corrupted. Every major names what goes wrong and for whom. Wording, spacing or style that misleads no one and blocks nothing is a minor. A gap in a test, a test helper, plan wording, docs or a process script is a minor, unless it leaves a safety guarantee unproven or hides a defect of the first kind; then it is a major, and the finding says which."],
+    ["references/gate-rules.md", "It blocks if it is a major under section 7."],
+    ["references/gate-rules.md", "A lane whose Gate started without that stamp, whether a round was recorded or is still running, started under the earlier rules and finishes under them (every in-scope finding fixed each round, every merge of main a full round)."],
+    ["../README.md", "Anything the diff breaks anywhere, including callers in files it does not touch, is in scope, and blocks when it is a major."],
+    ["references/pr-evidence.md", "## Majors recorded as minor"],
+    ["references/gate-rules.md", "majors take the normal BLOCK path, S3 applies, and the fix commit fixes majors only;"],
+    ["references/gate-rules.md", "minors are filed as GitHub issues and listed in the PR body under `## Minors filed after the batch` (pr-evidence.md), not fixed;"],
+    ["references/gate-rules.md", "Once the batch is settled (`stages.gate.batch.state` is `none` or `gated`), in the batch round itself and every later numbered round, including one a merge of main forces (the batch is `gated` as soon as the batch round's verdict is in, so its own findings follow these rules whatever its verdict):"],
+    ["references/stages.md", "Then answer the four class-rule questions in the PR comment, fix every in-scope finding in the round (majors and minors); once the batch is settled (`stages.gate.batch.state` is `none` or `gated`, which includes the batch round's own BLOCK), majors only (gate-rules.md section 6), then Prove again (which marks Gate `stale` and re-runs), then Gate again."],
+    ["references/stages.md", "What Ship accepts from See it, exhaustively: `pass` at the current head with `flows >= 1` and `failed = 0`; or the same carried pass, with the same named source head and merge check; or `not_applicable` with its reason; or `fail`, when every failed flow is a See it minor filed after the batch (gate-rules.md section 6) and the owner's yes at Ship names each one in their own words; or a recorded waiver, where the owner’s yes at Ship names the missing evidence in their own words and the PR Stages block records it."],
+    ["references/pr-evidence.md", "## Minors filed after the batch"],
+    ["SKILL.md", "Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`."],
+    ["references/state.md", "Allowed `state` values: `pending`, `done`, `pass`, `block`, `fail`, `skipped`, `not_applicable`, `not_built`, `unknown`, `stale`."],
+    ["SKILL.md", "Infra rounds and merge checks do not count as rounds.", true],
+    ["references/stages.md", "Infra rounds and merge checks do not count as rounds.", true],
+    ["SKILL.md", "A round with no in-scope major is never a comparison where the count did not fall.", true],
+    ["references/stages.md", "A round with no in-scope major is never a comparison where the count did not fall.", true],
+    ["SKILL.md", "Whenever the plan file or the branch head changes, every stage after the one that changed it is set to `stale` and must run again, except as `references/state.md` allows after a merge check."],
+    ["references/state.md", "A merge of main that `merge-check.cjs` marked `check` sets Prove and Gate to `stale` until Prove and the merge check pass, and sets See it to `stale` only on `SEE_IT: rerun` or `SEE_IT: recheck`."],
+    ["references/gate-rules.md", "Only a lane whose `stages.gate.state` is `pass` with `stages.gate.head` equal to the lane head being merged."],
+    ["references/gate-rules.md", "Prove in full on the merged head, mutations included."],
+    ["references/gate-rules.md", "The merge word covers one head."],
+    ["references/stages.md", "`stages.gate.state = pass` at the current head, or, after a merge check whose `SEE_IT` line said `carry`, a pass carried to the merge head that names its source head in `stages.see.carried_from`, and the plan's Flows section."],
+    ["references/stages.md", "A run after `SEE_IT: rerun` runs the plan's Flows without deciding applicability again; a run after `SEE_IT: recheck` decides applicability again at the merge head, counting a merge-check reviewer's yes to the visibility question as applies."],
+    ["references/stages.md", "after the merge, `node \"<skill>/scripts/retro.cjs\" --record ship pr=N rounds=<numbered rounds: infra rounds and merge checks excluded> minutes=<intake to merge>`, run from the lane root, with `<skill>`"],
+    ["references/gate-rules.md", "record `node \"<skill>/scripts/retro.cjs\" --record outcome pr=N head=<merge sha> round=merge majors=0 distinct=0 blocked=false infra=false`, run from the lane root;"],
+    ["references/pr-evidence.md", "| block, <majors> majors, merge check at <merge head short sha> turned into round <n>, see comment"],
+    ["references/state.md", "`stages.see.failed_flows`: written by See it, the name of each failed flow, one entry per failed flow, so its length equals `failed`."],
+    ["references/state.md", "A fail is evidence a merge check can carry only when `filed_minors` names each entry of `failed_flows` exactly once."],
+    ["references/gate-rules.md", "See it has evidence only at the lane head: a `pass`, or a `fail` whose `filed_minors` names each of its `failed_flows` exactly once (state.md)."],
+    ["references/gate-rules.md", "whenever main changes the config file, matched by its repository path or by a folder above it, without regard to case; whenever that file cannot be placed inside the lane, which includes a file the system reaches through a link (to the file, in a chain, or a folder on its path) and any `--config` path with a `..` part, because main could repoint a link without changing the file;"],
+    ["references/gate-rules.md", "including the `git rev-parse --show-toplevel` call that places the config file."],
+    ["references/gate-rules.md", "whenever an incoming path is the UI folder (default `client/`), a path inside it, or a folder above it, without regard to case, because a UI folder that is a submodule changes as that one path;"],
+    ["references/gate-rules.md", "`./` parts, repeated slashes and a trailing slash name the same folder, `.` names the whole lane, and an absolute path or a path with a `..` part is a usage error."],
+    ["references/gate-rules.md", "a revision that does not resolve prints as `<rev> (unresolved)`, and the answer is then `MERGE_CHECK: round`;"],
+    ["references/gate-rules.md", "write `$HOME`, not `~`, because a shell does not expand `~` inside the double quotes these commands use"],
+    ["references/stages.md", "with `<skill>` the installed skill's directory as gate-rules.md section 5 writes it (`$HOME`, not `~`)."],
+    ["references/gate-rules.md", "On `none`: main is already in the lane, so nothing merges and no merge check runs. The gate PASS at the lane head stands, Ship reads See it evidence as usual, and the PR's Gate line says \"merge check not needed, main already in the lane\"."],
+    ["references/gate-rules.md", "or, with `none`, `SEE_IT: not checked (main is already in the lane)`;"],
+    ["references/pr-evidence.md", "and \"merge check not needed, main already in the lane\" when the script printed `MERGE_CHECK: none`, where no merge check runs."],
+    ["references/stages.md", "and `stages.see` with `head`, `flows`, `passed`, `failed`, and `failed_flows`, the name of each failed flow."],
+  ];
+  for (const [file, sentence, canonical] of pins) {
+    if (file === "../README.md" && !fs.existsSync(path.join(root, file))) continue;
+    const text = canonical
+      ? ((block(read(file), file) || "").split("\n").find((line) => line.startsWith("- **S3 Gate.**")) || "")
+      : read(file);
+    if (!normalize(text).includes(normalize(sentence)))
+      problems.push(`${file}: missing required text: ${sentence}`);
+  }
+  const mergeScript = path.join(root, "scripts/merge-check.cjs");
+  if (!fs.existsSync(mergeScript)) problems.push("scripts/merge-check.cjs: missing");
+  else {
+    const r = require("child_process").spawnSync(process.execPath, ["--check", mergeScript], { encoding: "utf8" });
+    if (r.status !== 0) problems.push(`scripts/merge-check.cjs: node --check failed: ${(r.stderr || "").trim()}`);
+  }
   for (const script of ["scripts/reviewer-run.sh", "scripts/cap-draft.sh"]) {
     const f = path.join(root, script);
     if (!fs.existsSync(f)) { problems.push(`${script}: missing`); continue; }

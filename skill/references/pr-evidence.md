@@ -17,8 +17,8 @@ The owner reads this and never the diff. Every section is present and non-empty,
     plan:    done, Codex APPROVED <date>, the owner yes <date>   | done, Codex review skipped (under twenty lines), the owner yes <date>
     build:   done, by codex, <n> fix rounds   | done, by claude, because codex fix rounds spent
     prove:   done, <n> guarantees, <n> seen to fail, proof command green, on <short sha>
-    gate:    pending   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>   | block, <majors> majors, see comment
-    see:     pending   | pass at <short sha>, <n> flows, 0 fail   | fail, <n> of <m> flows   | not_applicable, no client/ change   | not_built, UI claims on a source guard only   | waived by the owner <date>: "<their words>"
+    gate:    pending   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check pass at <merge head short sha> (not a round)   | pass at <short sha>, round <n>, Codex <verdict>(<findings>), Grok <verdict>(<findings>), three-wide runner: <built | not_built; review-loop3.sh, concurrency 1>; merge check not needed, main already in the lane   | block, <majors> majors, merge check at <merge head short sha> turned into round <n>, see comment   | block, <majors> majors, see comment
+    see:     pending   | pass at <short sha>, <n> flows, 0 fail   | pass carried from <short sha> across a merge check   | fail, <n> of <m> flows   | fail, <n> of <m> flows, minor, filed <issue links>, accepted by the owner <date>: "<their words>"   | not_applicable, no client/ change   | not_built, UI claims on a source guard only   | waived by the owner <date>: "<their words>"
     ship:    pending   | merged <short squash sha>, containment verified file by file; ticket <state>; email <state>; deploy <state>
     watch:   pending   | not_built, deploy is unwatched, treat as unknown   | green   | broke: <what>
     retro:   pending   | counted in the week of <date>   | not_built, counted by hand from review-loop.log lines <a>-<b>
@@ -67,10 +67,18 @@ The owner reads this and never the diff. Every section is present and non-empty,
     ## Rollback
     <from the plan: how to undo this, and for a migration whether it reverses and what data it touches>
 
+A merge-check clause is added only after merge-check.cjs has run: "merge check pass" or "turned into round" after the merge check itself has run, and "merge check not needed, main already in the lane" when the script printed `MERGE_CHECK: none`, where no merge check runs.
+
 Conditional sections, only when they apply, placed after Rollback and before the ticket marker:
 
     ## Must-fix before merge
     Required on a cap-hit draft (references/gate-rules.md section 4). One bullet per remaining finding: what it is, file:line, why it is narrow, suggested fix. Followed by: "Opened under the cap-hit rule: the gate hit its review cap (FINAL_GATE BLOCK, STOP_REASON cap-reached), Grok's last verdict was approve, and only narrow Codex findings remain. It needs one fix pass with a 1-round gate, and must not merge until that fix pass passes." The Gate line reads: block, cap-reached, cap-hit draft, <n> must-fix before merge.
+
+    ## Majors recorded as minor
+    Required whenever the adjudicator recorded a reviewer's major as a minor, one bullet each as references/gate-rules.md section 7 says.
+
+    ## Minors filed after the batch
+    One bullet each with the issue link.
 
     ## Follow-up tickets (pre-existing, out of scope)
     Problems that already existed before this change, one bullet each with file:line. They cost no fix round and do not count toward the cap-hit decision.

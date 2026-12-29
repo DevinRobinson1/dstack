@@ -109,14 +109,17 @@ That distinction is the point of this whole repository, turned on itself: proven
 
 ## Gate rules from 8 December 2026
 
-The owner set four rules for the gate, and they are now part of Dstack itself rather than lines in a per-lane prompt. The full contract is [skill/references/gate-rules.md](skill/references/gate-rules.md).
+The owner set four rules for the gate on 8 December 2026 and three more on 21 December 2026, and they are now part of Dstack itself rather than lines in a per-lane prompt. The full contract is [skill/references/gate-rules.md](skill/references/gate-rules.md).
 
-- **Review scope.** Reviewers judge only what the diff changes. Anything the diff breaks anywhere, including callers in files it does not touch, blocks. Problems that already existed before the change are listed under `## Follow-up tickets (pre-existing, out of scope)` and cost no fix round. Before the gate, the callers and consumers of every changed function, type and route are listed and pasted into the reviewer prompts.
+- **Review scope.** Reviewers judge only what the diff changes. Anything the diff breaks anywhere, including callers in files it does not touch, is in scope, and blocks when it is a major. Problems that already existed before the change are listed under `## Follow-up tickets (pre-existing, out of scope)` and cost no fix round. Before the gate, the callers and consumers of every changed function, type and route are listed and pasted into the reviewer prompts.
 - **Reviewer reliability.** The diff is pasted into each reviewer prompt, reviewers are told not to run shell or git, and a reviewer that gives no verdict after one retry is recorded as no verdict and the round continues.
 - **Wall-clock reviewer deadline.** `skill/scripts/reviewer-run.sh` runs a reviewer in its own process group and kills it when `date +%s` shows the limit has passed, default 45 minutes (`DSTACK_REVIEWER_WALL_SECONDS`). A suspended machine freezes monotonic timers such as `timeout`, but not the wall clock. On a timeout it retries once, then records `no-verdict` and exits 0 so the round continues.
 - **Cap-hit draft.** When a gate ends BLOCK with `STOP_REASON: cap-reached`, Grok's last verdict is approve, and every open Codex finding is narrow (no blocker, critical, schema, security or data-loss finding), a DRAFT PR opens anyway. `skill/scripts/cap-draft.sh` makes that decision from the report and prints `CAP_DRAFT: yes` or `CAP_DRAFT: no (<reason>)`. The PR is labelled `needs-fix-pass`, and its body has a `## Must-fix before merge` list and says it needs one fix pass with a 1-round gate and must not merge until that passes. Every other BLOCK, including Grok giving no verdict, opens no PR. The merge bar does not move: Ship still needs a clean gate PASS at the live head.
+- **The final merge check.** A clean merge of main before the merge word gets Prove in full and every reviewer reading the merge against the lane's change, as [skill/references/gate-rules.md section 5](skill/references/gate-rules.md#5-main-merges-a-merge-check-not-a-round) specifies, and does not count as a round.
+- **One minors batch.** Accepted minors and See it defects are fixed in one batch after the first PASS, and later minors are filed as issues under [skill/references/gate-rules.md section 6](skill/references/gate-rules.md#6-minors-one-batch-after-the-first-pass).
+- **The written major.** Every reviewer and the adjudicator use the owner's definition in [skill/references/gate-rules.md section 7](skill/references/gate-rules.md#7-what-counts-as-a-major), and each reviewer's major recorded as a minor is listed in the PR body before the merge word.
 
-`npm run verify` runs the skill verifier, which checks the gate-rules contract is present and pointed to, plus fixtures for both scripts in `skill/scripts/gate-rules.test.sh`.
+`npm run verify` runs the skill verifier, which checks the gate-rules contract is present and pointed to, plus fixtures for both scripts in `skill/scripts/gate-rules.test.sh` and the merge-check fixtures in `skill/scripts/merge-check.test.cjs`.
 
 ## Status
 
